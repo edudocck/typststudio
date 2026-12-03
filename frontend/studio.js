@@ -332,6 +332,30 @@ function layoutRules(v){
  if(['true','false'].includes(v.justify))par.push('justify: '+v.justify);
  return [['page',page],['text',text],['par',par]].filter(x=>x[1].length).map(([name,args])=>'#set '+name+'('+args.join(', ')+')').join('\n');
 }
+
+function layoutInsertOffset(source){
+ // Insert after the initial contiguous, complete #set / #import preamble.
+ // Leave complex markup and later show rules alone.
+ const lines=source.split('\n');let offset=0,safe=0,inRule=false,acc='';
+ for(const line of lines){
+  const next=offset+line.length+(offset+line.length<source.length?1:0),t=line.trim();
+  if(!inRule){
+   if(!t||t.startsWith('//')){safe=next;offset=next;continue;}
+   if(!/^#(?:set|import)\s/.test(t))break;
+   inRule=true;acc='';
+  }
+  acc+=(acc?'\n':'')+line;
+  const scan=typstScan(acc);
+  if(!scan.frame&&scan.quote<0&&!scan.ignored){safe=next;inRule=false;}
+  offset=next;
+ }
+ return safe;
+}
+function insertLayoutRules(source,rules){
+ const at=layoutInsertOffset(source);
+ return {at,text:(at>0&&source[at-1]!=='\n'?'\n':'')+rules+'\n\n'};
+}
+
 function gotoEditorLine(line,column=1){
  if(editor?.getModel()){const m=editor.getModel();line=Math.max(1,Math.min(m.getLineCount(),line));column=Math.max(1,Math.min(m.getLineMaxColumn(line),column));editor.setPosition({lineNumber:line,column});editor.revealPositionInCenter({lineNumber:line,column});editor.focus();}
  else{const el=$('fallback'),ls=el.value.split('\n');line=Math.max(1,Math.min(ls.length,line));const offset=ls.slice(0,line-1).reduce((a,l)=>a+l.length+1,0)+Math.min(ls[line-1].length,column-1);el.focus();el.setSelectionRange(offset,offset);}
@@ -403,7 +427,7 @@ function initEditor026(){
  $('autoSave').checked=setting('autosave')==='1';$('autoSave').onchange=()=>{setting('autosave',$('autoSave').checked?'1':'0');schedule();};
  for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
  $('layoutOpen').onclick=()=>void task(async()=>{if(!main)return;let names=fontNames;if(!names.length){try{await loadFonts();names=fontNames;}catch{}}$('layoutFont').replaceChildren(new Option('Unverändert',''));for(const n of names)$('layoutFont').add(new Option(n,n));$('layoutDialog').showModal();});
- $('layoutForm').onsubmit=e=>{e.preventDefault();const rules=layoutRules({paper:$('layoutPaper').value,margin:$('layoutMargin').value,font:$('layoutFont').value,size:$('layoutSize').value,orientation:$('layoutOrientation').value,justify:$('layoutJustify').value});if(!rules){status('Keine Layoutänderung ausgewählt');return;}$('layoutDialog').close();void task(async()=>{await openFile(main);const t=tabs.get(main),prefix=rules+'\n\n';if(editor?.getModel()){editor.pushUndoStop();editor.executeEdits('layout',[{range:new monaco.Range(1,1,1,1),text:prefix}]);editor.pushUndoStop();}else{$('fallback').value=prefix+t.value;change($('fallback').value);}status('Zentrale Layoutregeln in Hauptdatei eingefügt');});};
+ $('layoutForm').onsubmit=e=>{e.preventDefault();const rules=layoutRules({paper:$('layoutPaper').value,margin:$('layoutMargin').value,font:$('layoutFont').value,size:$('layoutSize').value,orientation:$('layoutOrientation').value,justify:$('layoutJustify').value});if(!rules){status('Keine Layoutänderung ausgewählt');return;}$('layoutDialog').close();void task(async()=>{await openFile(main);const t=tabs.get(main),edit=insertLayoutRules(t.value,rules);if(editor?.getModel()){const model=editor.getModel(),p=model.getPositionAt(edit.at);model.pushStackElement();model.pushEditOperations(null,[{range:new monaco.Range(p.lineNumber,p.column,p.lineNumber,p.column),text:edit.text,forceMoveMarkers:true}],()=>null);model.pushStackElement();}else{$('fallback').value=t.value.slice(0,edit.at)+edit.text+t.value.slice(edit.at);change($('fallback').value);}status('Layoutregeln hinter dem vorhandenen Dokumentvorspann ergänzt');});};
  $('editorFontSize').value=setting('editor-size')||'14';$('editorWrap').checked=setting('editor-wrap')!=='0';$('editorLines').checked=setting('editor-lines')!=='0';$('editorMinimap').checked=setting('editor-minimap')==='1';
  $('editorSettingsOpen').onclick=()=>$('editorSettingsDialog').showModal();
  for(const [id,key] of [['editorFontSize','editor-size'],['editorWrap','editor-wrap'],['editorLines','editor-lines'],['editorMinimap','editor-minimap']])$(id).onchange=()=>{setting(key,id==='editorFontSize'?$(id).value:$(id).checked?'1':'0');applyEditorSettings();};

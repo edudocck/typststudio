@@ -22,3 +22,7 @@ function tests(src){
 }
 
 const src=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8');console.log(tests(src.split('// BEGIN EDITOR 026')[1].split('// END EDITOR 026')[0]));
+const parts=src.split('// BEGIN TYPOGRAPHY TOOLS')[1].split('// END TYPOGRAPHY TOOLS')[0]+'\n'+src.split('// BEGIN EDITOR 026')[1].split('// END EDITOR 026')[0];
+const a=new Function(parts+'\nreturn {insertLayoutRules};')();
+const source='#set page(paper: "a4")\n#set text(size: 11pt)\n\n= Titel',edit=a.insertLayoutRules(source,'#set text(size: 14pt)');if(edit.at!==source.indexOf('= Titel'))throw Error('Layout preamble ordering');
+console.log('Layout preamble test passed');
