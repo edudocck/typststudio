@@ -1,4 +1,8 @@
 import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import tls from 'node:tls';
+import dns from 'node:dns/promises';
 import {accessManager} from './access.mjs';
 import {fontManager} from './fonts.mjs';
 import {updateManager} from './update.mjs';
@@ -8,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.2.6';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.0';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -37,6 +41,98 @@ function decode(d){if(typeof d!=='string'||d.length>MAX*1.34+8||!/^[A-Za-z0-9+/]
 async function quota(p,extra=0){const items=await walk(p);if(items.reduce((a,e)=>a+(e.size||0),0)+extra>MAXPROJECT)throw fail(413,'Projektlimit 64 MiB überschritten');}
 async function locked(fn){if(busy)throw fail(409,'Dienst beschäftigt');busy=true;try{return await fn();}finally{busy=false;}}
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml','.png':'image/png','.txt':'text/plain'};
+
+// BEGIN MEDIA 030
+const mediaExt=/\.(png|jpe?g|svg|webp|gif|pdf|csv|json|xml|ya?ml|toml|bib|txt|md|typ)$/i;
+const mediaText=/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i;
+function mediaKind(p){return /\.(png|jpe?g|svg|webp|gif)$/i.test(p)?'image':/\.pdf$/i.test(p)?'pdf':/\.(csv|json|xml|ya?ml|toml|bib)$/i.test(p)?'data':/\.(typ|md|txt)$/i.test(p)?'text':'other';}
+function publicIPv4(ip){
+ if(net.isIP(ip)!==4)return false;
+ const [a,b,c]=ip.split('.').map(Number);
+ return !(a===0||a===10||a===127||a>=224||a===100&&b>=64&&b<=127||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&(b===168||b===0||b===88&&c===99)||a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113);
+}
+function remoteURL(s){
+ if(typeof s!=='string'||s.length>2048)throw fail(400,'Ungültige URL');
+ let u;try{u=new URL(s);}catch{throw fail(400,'Ungültige URL');}
+ if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443'||!u.hostname||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||u.hostname==='localhost'||u.hostname.includes(':')||net.isIP(u.hostname)&&!publicIPv4(u.hostname))throw fail(400,'Nur öffentliche HTTPS-Adressen ohne Zugangsdaten und Sonderports sind erlaubt');
+ return u;
+}
+async function resolvePublic(host){
+ let timeout;
+ try{
+  const a=await Promise.race([dns.lookup(host,{family:4,all:true}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(fail(408,'DNS-Zeitlimit')),5000);})]);
+  if(!a.length||a.some(x=>!publicIPv4(x.address)))throw fail(400,'Nicht öffentliche Zieladresse gesperrt');
+  return a[0].address;
+ }finally{clearTimeout(timeout);}
+}
+async function importRemote(url){
+ const deadline=Date.now()+25000;
+ for(let redirects=0;redirects<=3;redirects++){
+  const u=remoteURL(url),ip=await resolvePublic(u.hostname),left=deadline-Date.now();if(left<=0)throw fail(408,'Download-Zeitlimit');
+  const result=await new Promise((resolve,reject)=>{
+   let finished=false,timeout;
+   const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.0'}},res=>{
+    if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
+    if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
+    if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
+    if(res.headers['content-encoding']&&!/^identity$/i.test(res.headers['content-encoding'])){res.destroy();return finish(fail(422,'Komprimierte HTTP-Antwort nicht unterstützt'));}
+    const chunks=[];let n=0;
+    res.on('data',b=>{n+=b.length;if(n>MAX){finish(fail(413,'Datei größer als 16 MiB'));res.destroy();}else chunks.push(b);});
+    res.on('end',()=>finish(null,{data:Buffer.concat(chunks)}));res.on('error',()=>finish(fail(422,'Download fehlgeschlagen')));res.on('aborted',()=>finish(fail(422,'Download abgebrochen')));
+   });
+   timeout=setTimeout(()=>{finish(fail(408,'Download-Zeitlimit'));req.destroy();},left);req.on('error',()=>finish(fail(422,'HTTPS-Download fehlgeschlagen')));req.end();
+  });
+  if(result.redirect){url=result.redirect;continue;}return result.data;
+ }
+ throw fail(422,'Zu viele Weiterleitungen');
+}
+function resolveAsset(source,ref){
+ if(!ref||/^[a-z][a-z0-9+.-]*:|^\/\//i.test(ref)||ref.includes('\\')||ref.includes('\x00'))return '';
+ const p=path.posix.normalize(ref.startsWith('/')?ref.slice(1):path.posix.join(path.posix.dirname(source),ref));
+ return p==='..'||p.startsWith('../')||p==='.'?'':p;
+}
+function assetReferences(source,content){
+ const out=[];let fence=false,block=false;
+ for(const [i,line] of content.split('\n').entries()){
+  if(/^\s*(?:\x60{3,}|~{3,})/.test(line)){fence=!fence;continue;}
+  if(fence)continue;
+  if(block){if(line.includes('*/'))block=false;continue;}
+  if(/^\s*\/\*/.test(line)){block=!line.includes('*/');continue;}
+  if(/^\s*\/\//.test(line))continue;
+  const patterns=/\.md$/i.test(source)?[/!?\[[^\]\n]*\]\(([^)\s]+)\)/g]:[/(?:\b(?:image|read|csv|json|yaml|xml|toml|bibliography)\s*\(|#(?:include|import)\s+)("(?:\\.|[^"\\])*")/g];
+  for(const re of patterns)for(const m of line.matchAll(re)){
+   let ref=m[1];if(!/\.md$/i.test(source)){try{ref=JSON.parse(ref);}catch{continue;}}
+   const target=resolveAsset(source,ref);if(target)out.push({target,source,line:i+1});
+  }
+ }
+ return out;
+}
+async function mediaIndex(p){
+ const entries=await walk(p),files=entries.filter(e=>e.type==='file'),hashes=new Map(),refs=new Map();
+ for(const e of files){
+  if(/\.(typ|md)$/i.test(e.path)&&e.size<=2*1024*1024){const source=await fs.readFile(await locate(p,e.path),'utf8');for(const r of assetReferences(e.path,source)){if(!refs.has(r.target))refs.set(r.target,[]);if(refs.get(r.target).length<200)refs.get(r.target).push({file:r.source,line:r.line});}}
+  if(!mediaExt.test(e.path))continue;
+  const hash=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');
+  e.sha256=hash;e.kind=mediaKind(e.path);if(!hashes.has(hash))hashes.set(hash,[]);hashes.get(hash).push(e.path);
+ }
+ const media=files.filter(e=>e.sha256).map(e=>({...e,references:refs.get(e.path)||[],duplicates:hashes.get(e.sha256).filter(x=>x!==e.path)}));
+ const categories={image:0,pdf:0,data:0,text:0,other:0};for(const e of files)categories[mediaKind(e.path)]+=e.size;
+ return {files:media,folders:entries.filter(e=>e.type==='folder').map(e=>e.path),projectBytes:files.reduce((n,e)=>n+e.size,0),categories,duplicateGroups:[...hashes.values()].filter(x=>x.length>1)};
+}
+async function writeMedia(p,id,workspace,OUT,d,bytes){
+ const name=rel(d.path);if(!mediaExt.test(name))throw fail(400,'Dateiformat nicht unterstützt');
+ if(bytes.length>MAX||(mediaText.test(name)&&bytes.length>2*1024*1024))throw fail(413,'Datei zu groß');
+ const dest=await locate(p,name,true);
+ const hash=crypto.createHash('sha256').update(bytes).digest('hex'),duplicates=[];
+ for(const e of await walk(p))if(e.type==='file'&&e.size===bytes.length){const h=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');if(h===hash)duplicates.push(e.path);}
+ if(duplicates.length&&!d.allowDuplicate)return {saved:false,duplicate:true,paths:duplicates,sha256:hash};
+ if(await exists(dest))throw fail(409,'Zieldatei existiert');
+ await quota(p,bytes.length);await access.quota(workspace,bytes.length);await atomic(dest,bytes);await invalidate(OUT,id);
+ return {saved:true,path:name,sha256:hash,bytes:bytes.length};
+}
+// END MEDIA 030
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/'||r==='/studio.css'||r==='/studio.js'||r.startsWith('/monaco/'))){const file=await locate(FRONT,r==='/'?'index.html':decodeURIComponent(r.slice(1)));const st=await fs.stat(file);if(!st.isFile())throw fail(404,'Nicht gefunden');const b=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':r.startsWith('/monaco/')?'public, max-age=86400':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; img-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});return res.end(b);}
@@ -69,10 +165,19 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
  if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT)).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{if(d.zip){const z=path.join(p,'.upload.zip');await fs.writeFile(z,decode(d.zip));try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}}else await atomic(path.join(p,'main.typ'),'#set page(paper: "a4", margin: 2cm)\n#set text(lang: "de", size: 11pt)\n\n= Neues Dokument\n');await saveMeta(p,{main:await mainFile(p)});await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
- const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip))?$/);
+ const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
+
+ if(action==='media'&&m==='GET')return await locked(async()=>{const info=await mediaIndex(p);return json(res,200,{...info,workspaceBytes:await access.usage(workspace),workspaceLimit:access.workspace(workspace).limitMiB*1024**2,projectLimit:MAXPROJECT});});
+ if(action==='media'&&m==='POST'){
+  const d=await body(req);
+  const name=rel(d.path);if(!mediaExt.test(name))throw fail(400,'Nicht unterstütztes Dateiformat');
+  let bytes;if(d.url!==undefined){remoteURL(d.url);bytes=await importRemote(d.url);}else if(d.fromProject!==undefined){const src=await project(ROOT,idCheck(d.fromProject)),file=await locate(src,d.fromPath);const st=await fs.stat(file);if(!st.isFile()||st.size>MAX)throw fail(413,'Quelldatei zu groß');bytes=await fs.readFile(file);}else bytes=decode(d.base64);
+  return await locked(async()=>{const live=await project(ROOT,id);return json(res,200,await writeMedia(live,id,workspace,OUT,d,bytes));});
+ }
+
  if(m==='GET'&&(!action||action==='tree'))return json(res,200,{id,main:await mainFile(p),files:await walk(p)});
- if(m==='GET'&&action==='file'){const f=await locate(p,u.searchParams.get('path'));if(u.searchParams.get('raw')==='1')return await binary(res,f,'application/octet-stream',path.basename(f));if(!/\.(typ|txt|md|csv|json|xml|bib|svg)$/i.test(f))throw fail(400,'Datei ist nicht als Text editierbar');const s=await fs.stat(f);if(s.size>2*1024*1024)throw fail(413,'Textdatei zu groß');return json(res,200,{source:await fs.readFile(f,'utf8')});}
+ if(m==='GET'&&action==='file'){const f=await locate(p,u.searchParams.get('path'));if(u.searchParams.get('raw')==='1')return await binary(res,f,'application/octet-stream',path.basename(f));if(!/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f))throw fail(400,'Datei ist nicht als Text editierbar');const s=await fs.stat(f);if(s.size>2*1024*1024)throw fail(413,'Textdatei zu groß');return json(res,200,{source:await fs.readFile(f,'utf8')});}
  if(m==='GET'&&action==='pdf')return await binary(res,path.join(OUT,id,'document.pdf'),'application/pdf');
  if(m==='GET'&&action==='preview')return await locked(async()=>{const dir=path.join(OUT,id),pdf=path.join(dir,'document.pdf'),png=path.join(dir,'preview.png');await fs.access(pdf);if(!await exists(png)){const tmp=path.join(dir,'.preview-'+crypto.randomUUID()+'.png');try{await run('/usr/bin/pdftoppm',['-f','1','-l','1','-scale-to','1200','-png','-singlefile',pdf,tmp.slice(0,-4)]);await access.quota(workspace,0);await fs.rename(tmp,png);}finally{await fs.rm(tmp,{force:true});}}return await binary(res,png,'image/png');});
  if(m==='GET'&&action==='zip')return await locked(async()=>{await safeTree(p);const dest=path.join(BASE,'cache','zip-'+crypto.randomUUID()+'.zip');let bytes;try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);bytes=await readBinary(dest);}finally{await fs.rm(dest,{force:true});}return sendBinary(res,bytes,'application/zip',id+'.zip');});
@@ -80,7 +185,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(m==='PUT'&&!action){const d=await body(req);return await locked(async()=>{const next=idCheck(d.id);if(await exists(path.join(ROOT,next)))throw fail(409,'Projekt existiert');await fs.rename(p,path.join(ROOT,next));await invalidate(OUT,id);await invalidate(OUT,next);return json(res,200,{id:next});});}
  if(action==='compile'&&m==='POST')return await locked(async()=>{await fonts.ensure(workspace);await safeTree(p);const main=await mainFile(p);if(!main)throw fail(400,'Keine Hauptdatei vorhanden');const f=await locate(p,main),dir=path.join(OUT,id),dest=path.join(dir,'document.pdf'),tmp=path.join(dir,'.render.pdf');await fs.mkdir(dir,{recursive:true});const start=Date.now();try{const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Server-Speicherreserve unterschritten');const result=await run(path.join(BASE,'bin/typst'),['compile','--root',p,...fonts.args(workspace),f,tmp],p);if((await fs.stat(tmp)).size>MAXPROJECT)throw fail(413,'PDF zu groß');const oldSize=await fs.stat(dest).then(x=>x.size).catch(e=>{if(e.code==='ENOENT')return 0;throw e;});await access.quota(workspace,-oldSize,true);await fs.rename(tmp,dest);await fs.rm(path.join(dir,'preview.png'),{force:true});return json(res,200,{success:true,main,duration_ms:Date.now()-start,warnings:result.stderr.trim(),pdf:`/api/projects/${id}/pdf`});}catch(e){await fs.rm(tmp,{force:true});return json(res,e.status||422,{success:false,error:(e.stderr||e.message).slice(0,100000)});}});
  if(!['POST','PUT','DELETE'].includes(m))throw fail(404,'Nicht gefunden');const d=await body(req);return await locked(async()=>{
- if(action==='file'&&(m==='POST'||m==='PUT')){const f=await locate(p,d.path,true),present=await exists(f);if(m==='POST'&&present)throw fail(409,'Datei existiert');if(present&&!(await fs.stat(f)).isFile())throw fail(400,'Keine Datei');const b=typeof d.source==='string'?Buffer.from(d.source):decode(d.base64);if(b.length>MAX||(/\.(typ|txt|md|csv|json|xml|bib|svg)$/i.test(f)&&b.length>2*1024*1024))throw fail(413,'Datei zu groß');const delta=b.length-(present?(await fs.stat(f)).size:0);await quota(p,delta);await access.quota(workspace,delta);await atomic(f,b);await invalidate(OUT,id);}
+ if(action==='file'&&(m==='POST'||m==='PUT')){const f=await locate(p,d.path,true),present=await exists(f);if(m==='POST'&&present)throw fail(409,'Datei existiert');if(present&&!(await fs.stat(f)).isFile())throw fail(400,'Keine Datei');const b=typeof d.source==='string'?Buffer.from(d.source):decode(d.base64);if(b.length>MAX||(/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f)&&b.length>2*1024*1024))throw fail(413,'Datei zu groß');const delta=b.length-(present?(await fs.stat(f)).size:0);await quota(p,delta);await access.quota(workspace,delta);await atomic(f,b);await invalidate(OUT,id);}
  else if(action==='folder'&&m==='POST'){await fs.mkdir(await locate(p,d.path,true),{mode:0o750});}
  else if((action==='file'||action==='folder')&&m==='DELETE'){const f=await locate(p,d.path);await fs.rm(f,{recursive:action==='folder'});await invalidate(OUT,id);}
  else if((action==='move'||action==='copy')&&m==='POST'){const a=await locate(p,d.from),b=await locate(p,d.to,true);if(await exists(b))throw fail(409,'Ziel existiert');if(b.startsWith(a+'/'))throw fail(400,'Ziel liegt im Quellordner');const old=await mainFile(p);if((await fs.stat(a)).isDirectory())await safeTree(a);if(action==='move'){await fs.rename(a,b);if(old&&(old===d.from||old.startsWith(d.from+'/')))await saveMeta(p,{main:d.to+old.slice(d.from.length)});}else{const s=await fs.stat(a);const delta=s.isFile()?s.size:(await walk(a)).reduce((n,e)=>n+(e.size||0),0);await quota(p,delta);await access.quota(workspace,delta);await fs.cp(a,b,{recursive:true,errorOnExist:true,force:false});}await invalidate(OUT,id);}

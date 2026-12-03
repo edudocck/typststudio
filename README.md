@@ -1,4 +1,4 @@
-# Typst Studio 0.2.6
+# Typst Studio 0.3.0
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -33,3 +33,7 @@ Monaco: client-side Typst completions, contextual parameters and selected values
 ## 0.2.6 – Editor tools
 
 Optional semantic markup toolbar, central layout rules, current-file heading outline, local #let completion and definition navigation, heading folding, Monaco search/replace, bounded read-only project search, conservative indentation for simple multiline calls, independent opt-in autosave, editor settings and searchable command reference. No new runtime dependencies or updater changes. Local navigation is heuristic and not a semantic language server. Layout rules are inserted after the initial contiguous #set/#import preamble in the main file and may be overridden by later rules. Full custom logical styles remain planned for 0.3.5. Run `node tests/editor026.test.cjs` and `node tests/editor.test.cjs`.
+
+## 0.3.0 – Project media and Markdown
+
+Project-only media manager, SHA-256 duplicate detection on media upload, storage usage, static reference audit, file selection and copy from projects in the same workspace, HTTPS URL import with IPv4 DNS pinning and per-redirect validation, local file/clipboard/drop upload. Project ZIP includes media. Markdown editor, safe DOM preview, common Markdown-to-Typst conversion and optional include, original retained. No image editing or new runtime services. Static references are advisory; renames warn but do not rewrite source. Thumbnail downloads limited to 16 small images per view. Markdown is a supported subset, not CommonMark-complete. HTTPS importer rejects IPv6-only hosts and private IPv4 addresses. API: GET/POST /api/projects/{id}/media, POST accepts path plus base64, url, or fromProject/fromPath. Duplicate response saved:false, paths. Existing generic file API remains unchanged for source writes. Tests: node tests/media030.test.cjs.
