@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.2.4';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.2.4.1';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;

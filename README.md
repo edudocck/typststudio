@@ -1,4 +1,4 @@
-# Typst Studio 0.2.4
+# Typst Studio 0.2.4.1
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -17,3 +17,7 @@ The administration page checks the `main` branch of `https://github.com/edudocck
 The 0.2.4 installer upgrades existing version 0.2.3. It does not enable public access or change Apache. Use the SSH tunnel for the first test. When Apache forwards `/typst/` with `X-Forwarded-Prefix: /typst`, only the existing main administrator key is accepted. A URL subpath shares the origin with OpenClaw and is NOT an isolation boundary. Do not expose it to untrusted users; use a separate HTTPS origin for multiuser access. A proper browser and deployment test is needed before external use.
 
 Never commit credentials (`server.env`, API key hashes, tokens, private keys), workspaces, project files, backups, user fonts or generated PDFs. No user data is included in this repository package. Monaco and Typst are third-party dependencies distributed separately.
+
+## 0.2.4.1
+
+Administrator: clearly labeled download-and-install button and installed version/status shown on opening Administration. Install 0.2.4 once using the bootstrap script, then apply 0.2.4.1 via the GUI. No privileged helper or system changes in this patch.
