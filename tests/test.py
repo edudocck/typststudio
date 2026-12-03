@@ -79,6 +79,20 @@ def main():
  post(P+'/folder',a,{'path':'kapitel'});post(P+'/file',a,{'path':'layout.typ','source':'#let titel = [Import erfolgreich]'});post(P+'/file',a,{'path':'kapitel/teil.typ','source':'= Include erfolgreich'})
  source='#import "layout.typ": titel\n#titel\n#include "kapitel/teil.typ"'
  request(P+'/file',a,'PUT',{'path':'main.typ','source':source});assert request(P+'/file?path=main.typ',c)['source']==source;assert request(P+'/file?path=main.typ',b)['source']!=source
+ # Media API: content duplicates, reference audit and workspace isolation.
+ asset=base64.b64encode(b'name,price\nApfel,1.20\n').decode()
+ assert post(P+'/media',a,{'path':'preise.csv','base64':asset})['saved']
+ duplicate=post(P+'/media',a,{'path':'kopie.csv','base64':asset});assert duplicate['duplicate'] and duplicate['paths']==['preise.csv']
+ assert not any(x['path']=='kopie.csv' for x in request(P+'/tree',a)['files'])
+ assert post(P+'/media',a,{'path':'kopie.csv','base64':asset,'allowDuplicate':True})['saved']
+ post(P+'/file',a,{'path':'daten.md','source':'[Daten](preise.csv)'})
+ media=request(P+'/media',a);assert media['projectBytes']>0 and media['workspaceLimit']==16*1024**2
+ item=next(x for x in media['files'] if x['path']=='preise.csv');assert item['duplicateCount']==1 and item['references'][0]['file']=='daten.md'
+ assert post(Q+'/media',a,{'path':'preise.csv','fromProject':'gleich','fromPath':'preise.csv'})['saved']
+ assert not any(x['path']=='preise.csv' for x in request(P+'/media',b)['files'])
+ request(Q+'/media',b,expect=404);post(P+'/media',b,{'path':'stolen.csv','fromProject':'nur-a','fromPath':'preise.csv'},404)
+ for bad in ['https://127.1/a','https://169.254.169.254/a','https://[::1]/','http://example.org','https://example.org:8443/a']:
+  post(P+'/media',a,{'path':'remote.png','url':bad},400)
  request(P+'/file?path=../main.typ',a,expect=400);request(P+'/pdf',b,expect=404);request('/api/status',b)
  post(P+'/compile',a);pdf=request(P+'/pdf',a,raw=True);assert pdf.startswith(b'%PDF-');png=request(P+'/preview',a,raw=True);assert png.startswith(b'\x89PNG\r\n\x1a\n');request(P+'/pdf',b,expect=404)
  if not mock:

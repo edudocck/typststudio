@@ -456,12 +456,12 @@ function projectPath(source,ref){
  return parts.join('/');
 }
 function mdInline(s){
- const out=[];const re=/(!?)\[([^\]\n]*)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\x60([^\x60\n]+)\x60/g;let at=0;
+ const out=[];const re=/(!?)\[([^\]\n]*)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\x60([^\x60\n]+)\x60|\n/g;let at=0;
  for(const m of s.matchAll(re)){if(m.index>at)out.push({kind:'text',text:s.slice(at,m.index)});
   if(m[3]!==undefined)out.push({kind:m[1]?'image':'link',text:m[2],url:m[3]});
   else if(m[4]!==undefined||m[5]!==undefined)out.push({kind:'strong',text:m[4]??m[5]});
   else if(m[6]!==undefined||m[7]!==undefined)out.push({kind:'em',text:m[6]??m[7]});
-  else out.push({kind:'code',text:m[8]});at=m.index+m[0].length;
+  else if(m[8]!==undefined)out.push({kind:'code',text:m[8]});else out.push({kind:'break'});at=m.index+m[0].length;
  }
  if(at<s.length)out.push({kind:'text',text:s.slice(at)});return out;
 }
@@ -477,7 +477,7 @@ function markdownBlocks(source){
   if(k==='list'||k==='enum'){const items=[];while(i<lines.length&&kind(lines[i])===k)items.push(lines[i++].replace(k==='list'?/^\s*[-+*]\s+/:/^\s*\d+[.)]\s+/,''));out.push({kind:k,items});continue;}
   if(k==='quote'){const items=[];while(i<lines.length&&kind(lines[i])===k)items.push(lines[i++].replace(/^\s*>\s?/,''));out.push({kind:k,text:items.join(' ')});continue;}
   if(l.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){const headers=cells(l),rows=[];i+=2;while(i<lines.length&&lines[i].trim()&&lines[i].includes('|'))rows.push(cells(lines[i++]));out.push({kind:'table',headers,rows});continue;}
-  const parts=[l];i++;while(i<lines.length&&lines[i].trim()&&kind(lines[i])==='paragraph')parts.push(lines[i++]);out.push({kind:'paragraph',text:parts.join(' ')});
+  const parts=[l];i++;while(i<lines.length&&lines[i].trim()&&kind(lines[i])==='paragraph')parts.push(lines[i++]);out.push({kind:'paragraph',text:parts.map((p,n)=>n<parts.length-1&&/ {2,}$/.test(p)?p.trimEnd()+'\n':p+(n<parts.length-1?' ':'')).join('')});
  }
  return out;
 }
@@ -485,6 +485,7 @@ const typstLiteral=s=>'#text('+JSON.stringify(s)+')';
 function markdownToTypst(source,from,to,known=[]){
  const warnings=[];
  const inline=s=>mdInline(s).map(t=>{
+  if(t.kind==='break')return '#linebreak()';
   if(t.kind==='strong')return '#strong['+typstLiteral(t.text)+']';
   if(t.kind==='em')return '#emph['+typstLiteral(t.text)+']';
   if(t.kind==='code')return '#raw('+JSON.stringify(t.text)+')';
@@ -513,16 +514,17 @@ function mdFormat(action,text,url=''){
 }
 const bytesLabel=n=>n<1024?n+' B':n<1024**2?(n/1024).toFixed(1)+' KiB':(n/1024**2).toFixed(2)+' MiB';
 function imageMime(p){const e=p.split('.').at(-1).toLowerCase();return e==='svg'?'image/svg+xml':e==='jpg'||e==='jpeg'?'image/jpeg':'image/'+e;}
-let mdTimer=null,mdGeneration=0,mdURLs=[];
+let mdTimer=null,mdGeneration=0,mdURLs=[],mdImageBudget=0;
 function clearMdURLs(){for(const u of mdURLs)URL.revokeObjectURL(u);mdURLs=[];}
 function appendMdInline(host,text,generation){
  for(const t of mdInline(text)){
   if(t.kind==='text'){host.append(document.createTextNode(t.text));continue;}
+  if(t.kind==='break'){host.append(document.createElement('br'));continue;}
   if(t.kind==='image'){
    const p=projectPath(current,t.url),img=document.createElement('img');img.alt=t.text||'Bild';img.title=t.url;
-   if(p&&tree.some(e=>e.type==='file'&&e.path===p)&&imageMedia.test(p)){
+   if(p&&mdImageBudget<16&&tree.some(e=>e.type==='file'&&e.path===p&&e.size<=2*1024*1024)&&imageMedia.test(p)){mdImageBudget++;
     host.append(img);void request(base()+'/file?raw=1&path='+encodeURIComponent(p)).then(r=>r.blob()).then(b=>{if(generation!==mdGeneration)return;const u=URL.createObjectURL(new Blob([b],{type:imageMime(p)}));mdURLs.push(u);img.src=u;}).catch(()=>{img.replaceWith(document.createTextNode('[Bild nicht verfügbar: '+t.text+']'));});
-   }else host.append(document.createTextNode('[Bild: '+t.text+' – externe Bilder werden nicht geladen]'));continue;
+   }else host.append(document.createTextNode('[Bild: '+t.text+' – nicht lokal verfügbar oder Vorschaugrenze erreicht]'));continue;
   }
   const el=document.createElement(t.kind==='strong'?'strong':t.kind==='em'?'em':t.kind==='code'?'code':'span');el.textContent=t.text;if(t.kind==='link'){el.title=t.url;el.className='md-link';}host.append(el);
  }
@@ -533,7 +535,7 @@ function refreshMarkdown(){
  if(md)$('previewState').textContent='Live-Vorschau';else $('previewState').textContent=pdfUrl?'PDF vorhanden':'Keine Vorschau';
  const generation=++mdGeneration;clearMdURLs();if(!md){$('markdownPreview').replaceChildren();return;}
  mdTimer=setTimeout(()=>{
-  const host=$('markdownPreview');host.replaceChildren();
+  const host=$('markdownPreview');host.replaceChildren();mdImageBudget=0;
   for(const b of markdownBlocks(tabs.get(current)?.value||'').slice(0,2000)){
    if(b.kind==='code'){const pre=document.createElement('pre'),code=document.createElement('code');code.textContent=b.text;pre.append(code);host.append(pre);continue;}
    if(b.kind==='rule'){host.append(document.createElement('hr'));continue;}
@@ -577,7 +579,7 @@ function renderMedia(){
  const cats=document.createElement('div');cats.textContent='Bilder '+bytesLabel(d.categories.image)+' · PDF '+bytesLabel(d.categories.pdf)+' · Daten '+bytesLabel(d.categories.data)+' · Texte '+bytesLabel(d.categories.text)+' · Sonstiges '+bytesLabel(d.categories.other)+' · '+d.duplicateGroups.length+' Dublettengruppe(n)';stats.append(cats);
  const host=$('mediaItems');host.replaceChildren();host.classList.toggle('media-list',mediaState.list);
  const rows=mediaFiltered();if(!rows.length)host.textContent='Keine passenden Medien.';let thumbnails=0;
- for(const e of rows){const row=document.createElement('div');row.className='media-card';const check=document.createElement('input');check.type='checkbox';check.checked=mediaState.selected.has(e.path);check.setAttribute('aria-label',e.path+' auswählen');check.onchange=()=>{check.checked?mediaState.selected.add(e.path):mediaState.selected.delete(e.path);};const b=document.createElement('button');b.type='button';b.className='media-name';b.textContent=(e.kind==='image'?'▧ ':e.kind==='pdf'?'PDF ':e.kind==='data'?'▦ ':'▤ ')+e.path;b.title=e.path;b.onclick=()=>void task(()=>showMediaDetail(e));const meta=document.createElement('small');meta.textContent=bytesLabel(e.size)+' · '+e.references.length+' Verweis(e)'+(e.duplicates.length?' · Dublette':'');row.append(check,b,meta);
+ for(const e of rows){const row=document.createElement('div');row.className='media-card';const check=document.createElement('input');check.type='checkbox';check.checked=mediaState.selected.has(e.path);check.setAttribute('aria-label',e.path+' auswählen');check.onchange=()=>{check.checked?mediaState.selected.add(e.path):mediaState.selected.delete(e.path);};const b=document.createElement('button');b.type='button';b.className='media-name';b.textContent=(e.kind==='image'?'▧ ':e.kind==='pdf'?'PDF ':e.kind==='data'?'▦ ':'▤ ')+e.path;b.title=e.path;b.onclick=()=>void task(()=>showMediaDetail(e));const meta=document.createElement('small');meta.textContent=bytesLabel(e.size)+' · '+e.references.length+(e.references.length>=20?'+':'')+' Verweis(e)'+(e.duplicates.length?' · Dublette':'');row.append(check,b,meta);
   if(!mediaState.list&&e.kind==='image'&&e.size<=512*1024&&thumbnails++<16){const img=document.createElement('img');img.className='media-thumb';img.alt='';row.append(img);void request(base()+'/file?raw=1&path='+encodeURIComponent(e.path)).then(r=>r.blob()).then(blob=>{if(generation!==mediaState.thumbGeneration)return;const u=URL.createObjectURL(new Blob([blob],{type:imageMime(e.path)}));mediaState.thumbs.push(u);img.src=u;}).catch(()=>img.remove());}
   host.append(row);
  }
@@ -594,7 +596,7 @@ async function uploadMediaFiles(files,dir){
 }
 async function showMediaDetail(e){
  clearMediaDetail();mediaState.detail=e;const generation=mediaState.generation;$('mediaDetailName').textContent=e.path;$('mediaDetail').hidden=false;
- $('mediaRefs').textContent=(e.references.length?'Statische Referenzen: '+e.references.map(r=>r.file+':'+r.line).join(', '):'Keine statischen Referenzen erkannt.')+(e.duplicates.length?' · Identische Dateien: '+e.duplicates.join(', '):'');
+ $('mediaRefs').textContent=(e.references.length?'Statische Referenzen: '+e.references.map(r=>r.file+':'+r.line).join(', '):'Keine statischen Referenzen erkannt.')+(e.duplicateCount?' · '+e.duplicateCount+' identische Datei(en): '+e.duplicates.join(', ')+(e.duplicateCount>e.duplicates.length?' …':''):'');
  $('mediaOpenFile').disabled=!textFile(e.path);$('mediaInsert').disabled=!(current.endsWith('.typ')||markdownFile(current));
  if(e.kind==='image'){const blob=await (await request(base()+'/file?raw=1&path='+encodeURIComponent(e.path))).blob();if(generation!==mediaState.generation)return;mediaState.url=URL.createObjectURL(new Blob([blob],{type:imageMime(e.path)}));$('mediaImage').src=mediaState.url;$('mediaImage').hidden=false;}
  else if(textFile(e.path)&&e.size<=65536){const t=await api(base()+'/file?path='+encodeURIComponent(e.path));if(generation!==mediaState.generation)return;$('mediaTextPreview').textContent=t.source.slice(0,20000);$('mediaTextPreview').hidden=false;}
@@ -618,7 +620,7 @@ function initMedia030(){
  $('mediaNewFolder').onclick=()=>void task(async()=>{const name=ask('Neuer Ordner',mediaDest('medien'));if(!name)return;await api(base()+'/folder','POST',{path:name});await refresh();await loadMedia();$('mediaFolder').value=name;renderMedia();});
  $('mediaURL').onclick=()=>void task(async()=>{const url=ask('Öffentliche HTTPS-Adresse');if(!url)return;let suggestion='datei.png';try{suggestion=decodeURIComponent(new URL(url).pathname.split('/').at(-1))||suggestion;}catch{}const name=ask('Zieldateiname mit Endung',suggestion);if(!name)return;const r=await api(base()+'/media','POST',{path:mediaDest(name),url});mediaMessage(r.duplicate?'Bereits vorhanden: '+r.paths.join(', '):'Importiert: '+r.path);await refresh();await loadMedia();if(r.saved)schedule();});
  $('mediaCopyProject').onclick=()=>void task(async()=>{const list=(await api('/api/projects')).projects.filter(x=>x.id!==project);if(!list.length){mediaMessage('Keine weiteren Projekte im Arbeitsbereich');return;}const id=ask('Quellprojekt:\n'+list.map(x=>x.id).join('\n'),list[0].id);if(!id||!list.some(x=>x.id===id))return;const files=(await api('/api/projects/'+encodeURIComponent(id)+'/tree')).files.filter(e=>e.type==='file'&&supportedMedia.test(e.path));if(!files.length){mediaMessage('Keine Medien im Quellprojekt');return;}const p=ask('Quelldatei:\n'+files.slice(0,50).map(e=>e.path).join('\n'),files[0].path);if(!p||!files.some(e=>e.path===p))return;const name=ask('Zieldateiname',p.split('/').at(-1));if(!name)return;const r=await api(base()+'/media','POST',{path:mediaDest(name),fromProject:id,fromPath:p});mediaMessage(r.duplicate?'Bereits vorhanden: '+r.paths.join(', '):'Kopiert: '+r.path);await refresh();await loadMedia();if(r.saved)schedule();});
- for(const id of ['mediaFolder','mediaQuery','mediaKind','mediaSort'])$(id).oninput=renderMedia;
+ let mediaFilterTimer=null;for(const id of ['mediaFolder','mediaQuery','mediaKind','mediaSort'])$(id).oninput=()=>{clearTimeout(mediaFilterTimer);mediaFilterTimer=setTimeout(()=>{if($('mediaDialog').open)renderMedia();},250);};
  $('mediaView').onclick=()=>{mediaState.list=!mediaState.list;renderMedia();};$('mediaAll').onclick=()=>{const rows=mediaFiltered(),all=rows.every(e=>mediaState.selected.has(e.path));for(const e of rows)all?mediaState.selected.delete(e.path):mediaState.selected.add(e.path);renderMedia();};
  $('mediaDelete').onclick=()=>void task(async()=>{if(!mediaState.selected.size)return;await saveAll();await loadMedia();const files=mediaState.data.files.filter(e=>mediaState.selected.has(e.path));if(!files.length)return;const used=files.filter(e=>e.references.length);if(!confirm(files.length+' Datei(en) endgültig löschen?'+(used.length?'\nWARNUNG: '+used.length+' Datei(en) werden statisch referenziert.':'')+'\nDynamische Referenzen können fehlen.'))return;for(const e of files){await api(base()+'/file','DELETE',{path:e.path});if(tabs.has(e.path))closeTab(e.path);}clearMediaDetail();mediaState.selected.clear();await refresh();await loadMedia();stale();schedule();});
  $('mediaDetailClose').onclick=clearMediaDetail;

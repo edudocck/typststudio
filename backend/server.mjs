@@ -14,7 +14,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.0';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
-let busy=false;
+let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const access=accessManager(BASE,TOKEN,fail);
@@ -63,7 +63,7 @@ async function resolvePublic(host){
   const a=await Promise.race([dns.lookup(host,{family:4,all:true}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(fail(408,'DNS-Zeitlimit')),5000);})]);
   if(!a.length||a.some(x=>!publicIPv4(x.address)))throw fail(400,'Nicht öffentliche Zieladresse gesperrt');
   return a[0].address;
- }finally{clearTimeout(timeout);}
+ }catch(e){if(e.status)throw e;throw fail(422,'DNS-Auflösung fehlgeschlagen');}finally{clearTimeout(timeout);}
 }
 async function importRemote(url){
  const deadline=Date.now()+25000;
@@ -111,12 +111,12 @@ function assetReferences(source,content){
 async function mediaIndex(p){
  const entries=await walk(p),files=entries.filter(e=>e.type==='file'),hashes=new Map(),refs=new Map();
  for(const e of files){
-  if(/\.(typ|md)$/i.test(e.path)&&e.size<=2*1024*1024){const source=await fs.readFile(await locate(p,e.path),'utf8');for(const r of assetReferences(e.path,source)){if(!refs.has(r.target))refs.set(r.target,[]);if(refs.get(r.target).length<200)refs.get(r.target).push({file:r.source,line:r.line});}}
+  if(/\.(typ|md)$/i.test(e.path)&&e.size<=2*1024*1024){const source=await fs.readFile(await locate(p,e.path),'utf8');for(const r of assetReferences(e.path,source)){if(!refs.has(r.target))refs.set(r.target,[]);if(refs.get(r.target).length<20)refs.get(r.target).push({file:r.source,line:r.line});}}
   if(!mediaExt.test(e.path))continue;
   const hash=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');
   e.sha256=hash;e.kind=mediaKind(e.path);if(!hashes.has(hash))hashes.set(hash,[]);hashes.get(hash).push(e.path);
  }
- const media=files.filter(e=>e.sha256).map(e=>({...e,references:refs.get(e.path)||[],duplicates:hashes.get(e.sha256).filter(x=>x!==e.path)}));
+ const media=files.filter(e=>e.sha256).map(e=>({...e,references:refs.get(e.path)||[],duplicateCount:hashes.get(e.sha256).length-1,duplicates:hashes.get(e.sha256).filter(x=>x!==e.path).slice(0,20)}));
  const categories={image:0,pdf:0,data:0,text:0,other:0};for(const e of files)categories[mediaKind(e.path)]+=e.size;
  return {files:media,folders:entries.filter(e=>e.type==='folder').map(e=>e.path),projectBytes:files.reduce((n,e)=>n+e.size,0),categories,duplicateGroups:[...hashes.values()].filter(x=>x.length>1)};
 }
@@ -126,7 +126,7 @@ async function writeMedia(p,id,workspace,OUT,d,bytes){
  const dest=await locate(p,name,true);
  const hash=crypto.createHash('sha256').update(bytes).digest('hex'),duplicates=[];
  for(const e of await walk(p))if(e.type==='file'&&e.size===bytes.length){const h=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');if(h===hash)duplicates.push(e.path);}
- if(duplicates.length&&!d.allowDuplicate)return {saved:false,duplicate:true,paths:duplicates,sha256:hash};
+ if(duplicates.length&&!d.allowDuplicate)return {saved:false,duplicate:true,paths:duplicates.slice(0,20),duplicateCount:duplicates.length,sha256:hash};
  if(await exists(dest))throw fail(409,'Zieldatei existiert');
  await quota(p,bytes.length);await access.quota(workspace,bytes.length);await atomic(dest,bytes);await invalidate(OUT,id);
  return {saved:true,path:name,sha256:hash,bytes:bytes.length};
@@ -172,7 +172,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(action==='media'&&m==='POST'){
   const d=await body(req);
   const name=rel(d.path);if(!mediaExt.test(name))throw fail(400,'Nicht unterstütztes Dateiformat');
-  let bytes;if(d.url!==undefined){remoteURL(d.url);bytes=await importRemote(d.url);}else if(d.fromProject!==undefined){const src=await project(ROOT,idCheck(d.fromProject)),file=await locate(src,d.fromPath);const st=await fs.stat(file);if(!st.isFile()||st.size>MAX)throw fail(413,'Quelldatei zu groß');bytes=await fs.readFile(file);}else bytes=decode(d.base64);
+  let bytes;if(d.url!==undefined){remoteURL(d.url);if(remoteBusy)throw fail(409,'Ein URL-Import läuft bereits');remoteBusy=true;try{bytes=await importRemote(d.url);}finally{remoteBusy=false;}}else if(d.fromProject!==undefined){const src=await project(ROOT,idCheck(d.fromProject)),file=await locate(src,d.fromPath);const st=await fs.stat(file);if(!st.isFile()||st.size>MAX)throw fail(413,'Quelldatei zu groß');bytes=await fs.readFile(file);}else bytes=decode(d.base64);
   return await locked(async()=>{const live=await project(ROOT,id);return json(res,200,await writeMedia(live,id,workspace,OUT,d,bytes));});
  }
 

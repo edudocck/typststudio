@@ -21,6 +21,7 @@ function mediaTests(back,front,net,path){
  assert(a.markdownToTypst('![x](https://example.org/x.png)','a.md','a.typ').warnings.length===1,'external image warning');
  assert(a.markdownToTypst('<script>alert(1)</script>','a.md','a.typ').source.includes('#text('),'literal HTML');
  assert(a.mdFormat('strong','A')==='**A**'&&a.mdFormat('underline','A')===null,'markdown toolbar');
+ assert(a.markdownToTypst('A  \nB','a.md','a.typ').source.includes('#linebreak()'),'hard line break');
  assert(a.projectPath('a.md','../secret')==='','project path traversal');
  return 'Media and Markdown assertions passed';
 }
