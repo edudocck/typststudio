@@ -496,7 +496,7 @@ def deploy():
     with tempfile.TemporaryDirectory(prefix='studio-update-',dir=DIR) as tmp:
         stage=pathlib.Path(tmp);stage.chmod(0o755)
         for f in FILES:
-            dest=stage/f;dest.parent.mkdir(parents=True,exist_ok=True)
+            dest=stage/f;dest.parent.mkdir(parents=True,exist_ok=True);dest.parent.chmod(0o755)
             run(['/usr/bin/curl','-fsS','--proto','=https','--max-time','25','--max-filesize','2097152','-o',str(dest),RAW+sha+'/'+f])
             if not dest.is_file() or dest.stat().st_size>2097152: raise RuntimeError('Ungültige Programmdatei '+f)
             dest.chmod(0o644)
