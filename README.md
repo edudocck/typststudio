@@ -1,4 +1,4 @@
-# Typst Studio 0.2.5
+# Typst Studio 0.2.6
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -29,3 +29,7 @@ Font previews and ZIP exports now finish removing temporary files before sending
 ## 0.2.5
 
 Monaco: client-side Typst completions, contextual parameters and selected values, German hover help, project paths, workspace fonts and snippets. Ctrl+Space invokes suggestions. Structured compiler diagnostics list with file/line/column navigation, German rule-based explanation and suggested checks, original Typst output and per-file markers. No new runtime dependencies. The completion scanner and suggestions are heuristic, not a full language server or AI. Tests: node tests/editor.test.cjs.
+
+## 0.2.6 – Editor tools
+
+Optional semantic markup toolbar, central layout rules, current-file heading outline, local #let completion and definition navigation, heading folding, Monaco search/replace, bounded read-only project search, conservative indentation for simple multiline calls, independent opt-in autosave, editor settings and searchable command reference. No new runtime dependencies or updater changes. Local navigation is heuristic and not a semantic language server. Layout rules are inserted into the main file and may be overridden by later rules. Full custom logical styles remain planned for 0.3.5. Run `node tests/editor026.test.cjs` and `node tests/editor.test.cjs`.
