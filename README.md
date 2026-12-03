@@ -1,3 +1,19 @@
-# Typst Studio
+# Typst Studio 0.2.4
 
-Self-hosted Typst editor and REST API. Source code only; never commit personal documents, fonts or credentials.
+Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
+
+## Layout
+
+- `backend/`: HTTP API, access control, fonts, update requests, ZIP handling
+- `frontend/`: editor, administration and UI; Monaco 0.52.2 is supplied by the existing installation
+- `tests/`: API regression tests (real Typst on server)
+- `deployment/deploy-update.py`: privileged deployment helper, installed manually by the 0.2.4 bootstrap; it is not downloaded/executed as root by the GUI updater.
+- `VERSION`: release version, must match the backend `VERSION` constant and frontend version strings.
+
+## Releases and updates
+
+The administration page checks the `main` branch of `https://github.com/edudocck/typststudio`. Only a numerically newer version can be requested, and the request pins the exact commit. The root-owned helper fetches a fixed allowlist of source files over HTTPS, validates syntax, backs up the current program files, restarts Typst Studio and checks the API. On failure it restores the prior program version. It does not execute remotely supplied installers as root. The helper, systemd units, dependencies, engine upgrades and changes to the deployment file list require a manual reviewed installation. GitHub repository writers are trusted to provide executable application code (runs as the restricted service account). Protect the main branch and use strong account authentication.
+
+The 0.2.4 installer upgrades existing version 0.2.3. It does not enable public access or change Apache. Use the SSH tunnel for the first test. When Apache forwards `/typst/` with `X-Forwarded-Prefix: /typst`, only the existing main administrator key is accepted. A URL subpath shares the origin with OpenClaw and is NOT an isolation boundary. Do not expose it to untrusted users; use a separate HTTPS origin for multiuser access. A proper browser and deployment test is needed before external use.
+
+Never commit credentials (`server.env`, API key hashes, tokens, private keys), workspaces, project files, backups, user fonts or generated PDFs. No user data is included in this repository package. Monaco and Typst are third-party dependencies distributed separately.
