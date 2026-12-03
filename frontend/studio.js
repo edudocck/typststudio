@@ -8,7 +8,7 @@ function diag(s=''){$('diagnostics').hidden=!s;$('diagnostics').open=!!s;$('mess
 async function request(url,method='GET',data){const r=await fetch(PREFIX+url,{method,headers:{Authorization:'Bearer '+token,...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});if(!r.ok){let msg;try{msg=(await r.json()).error;}catch{}throw Object.assign(Error(r.status===401?'Nicht autorisiert (HTTP 401). Bitte neu anmelden.':(msg||'HTTP '+r.status)),{status:r.status});}return r;}
 async function api(...args){return (await request(...args)).json();}
 async function task(fn){if(active)return;let failed=false;active=true;clearTimeout(timer);controls();try{await fn();}catch(e){failed=true;pending=false;status(e.message,true);}finally{active=false;controls();if(!failed&&(pending||($('autoSave').checked&&dirty())))schedule();}}
-function controls(){$('adminOpen').disabled=active||!token;$('mediaOpen').disabled=active||!project;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!token;for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||active;editor?.updateOptions({readOnly:active||!doc});controls026();}
+function controls(){$('adminOpen').disabled=active||!token;$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!token;for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||active;editor?.updateOptions({readOnly:active||!doc});controls026();}
 function setPreview(blob){if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=blob?URL.createObjectURL(blob):null;$('pdfFrame').hidden=!pdfUrl;$('emptyPreview').hidden=!!pdfUrl;if(pdfUrl)$('pdfFrame').src=pdfUrl;else $('pdfFrame').removeAttribute('src');$('previewState').textContent=pdfUrl?'Aktuell':'Keine Vorschau';if(markdownFile(current))refreshMarkdown();controls();}
 function stale(){if(pdfUrl)$('previewState').textContent='Älterer Stand';}
 function schedule(){clearTimeout(timer);pending=$('auto').checked&&!!project&&!!main;if(active)return;if(pending)timer=setTimeout(()=>{pending=false;void task(compile);},1000);else if($('autoSave').checked&&project&&dirty())timer=setTimeout(()=>void task(saveAll),1600);}
@@ -25,9 +25,9 @@ async function refresh(){if(!project)return;const d=await api(base()+'/tree');tr
 async function loadProjects(){const list=(await api('/api/projects')).projects;$('projects').replaceChildren(new Option('Projekt auswählen',''));for(const p of list)$('projects').add(new Option(p.id,p.id));$('projects').value=project;return list;}
 async function saveAll(){if(!project)return;let n=0;for(const [p,t] of tabs){if(t.value===t.saved)continue;const v=t.value;await api(base()+'/file','PUT',{path:p,source:v});t.saved=v;n++;}if(n)stale();renderTabs();status(n?`${n} Datei(en) gespeichert`:'Alles gespeichert');}
 async function leave(){if(!dirty())return true;if(confirm('Ungespeicherte Dateien speichern?')){await saveAll();return true;}return confirm('Ungespeicherte Änderungen verwerfen?');}
-async function switchProject(id){if(id===project)return;if(!await leave()){$('projects').value=project;return;}pending=false;closeAll();project=id;tree=[];main=null;collapsed.clear();setPreview(null);diag();$('projects').value=id;if(id){await refresh();if(main)await openFile(main);try{setPreview(await (await request(base()+'/pdf')).blob());}catch(e){if(e.status===401)throw e;if(e.status!==404){status('Projekt '+id+' geöffnet; Vorschau nicht verfügbar: '+e.message,true);return;}}}else{renderTree();$('mainFile').replaceChildren();}status(id?'Projekt '+id+' geöffnet':'Projekt auswählen');}
+async function switchProject(id){if(id===project)return;if(!await leave()){$('projects').value=project;return;}pending=false;closeAll();$('studioMode').value='schueler';project=id;tree=[];main=null;collapsed.clear();setPreview(null);diag();$('projects').value=id;if(id){await refresh();if(main)await openFile(main);try{if(tree.some(e=>e.path==='stile.json')){setPreview(null);}else setPreview(await (await request(base()+'/pdf')).blob());}catch(e){if(e.status===401)throw e;if(e.status!==404){status('Projekt '+id+' geöffnet; Vorschau nicht verfügbar: '+e.message,true);return;}}}else{renderTree();$('mainFile').replaceChildren();}status(id?'Projekt '+id+' geöffnet':'Projekt auswählen');}
 function markers(message){applyDiagnosticMarkers();}
-async function compile(){pending=false;if(!project||!main)return;await saveAll();status('Kompiliere '+main+' …');diag();markers('');try{const r=await api(base()+'/compile','POST');setPreview(await (await request(r.pdf)).blob());diag(r.warnings||'');markers(r.warnings||'');status(`Kompiliert · ${r.duration_ms} ms · ${r.main}`);}catch(e){stale();diag(e.message);markers(e.message);status('Kompilierung fehlgeschlagen',true);}}
+async function compile(){pending=false;if(!project||!main)return;await saveAll();status('Kompiliere '+main+' …');diag();markers('');try{const r=await api(base()+'/compile?mode='+encodeURIComponent($('studioMode').value),'POST');setPreview(await (await request(r.pdf)).blob());diag(r.warnings||'');markers(r.warnings||'');status(`Kompiliert · ${r.duration_ms} ms · ${r.main}`);}catch(e){stale();diag(e.message);markers(e.message);status('Kompilierung fehlgeschlagen',true);}}
 function parent(){if(!selected)return '';const e=tree.find(e=>e.path===selected);return e?.type==='folder'?selected+'/':selected.includes('/')?selected.slice(0,selected.lastIndexOf('/')+1):'';}
 function ask(s,d=''){return prompt(s,d)?.trim()||null;}
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),4000);}
@@ -633,7 +633,85 @@ function initMedia030(){
 }
 // END MEDIA EDITOR 030
 
-initEditor026();initMedia030();
+
+// BEGIN STYLE UI 035
+const styleUI={styles:[],installed:false,editing:null,urls:[],generation:0};
+const styleMessage=s=>$('stylesMessage').textContent=s;
+function clearStylePreviews(){styleUI.generation++;for(const u of styleUI.urls)URL.revokeObjectURL(u);styleUI.urls=[];}
+function styleGroups(){const s=$('styleGroup'),old=s.value;s.replaceChildren(new Option('Alle Gruppen',''));for(const g of [...new Set(styleUI.styles.map(x=>x.group))])s.add(new Option(g,g));if([...s.options].some(o=>o.value===old))s.value=old;}
+function styleButton(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
+function renderStyles(){
+ clearStylePreviews();const generation=styleUI.generation,host=$('styleGallery'),q=$('styleQuery').value.toLowerCase(),group=$('styleGroup').value;
+ host.replaceChildren();
+ const visible=styleUI.styles.filter(s=>(!group||s.group===group)&&(!s.hidden||$('styleHidden').checked)&&(!$('styleFavorites').checked||s.favorite)&&(!q||(s.label+' '+s.id+' '+s.group).toLowerCase().includes(q)));
+ const previews=[];
+ for(const g of [...new Set(visible.map(s=>s.group))]){
+  const details=document.createElement('details');details.open=true;const sum=document.createElement('summary');sum.textContent=g;details.append(sum);const grid=document.createElement('div');grid.className='style-grid';
+  for(const s of visible.filter(x=>x.group===g)){
+   const card=document.createElement('article');card.className='style-card';const image=document.createElement('img');image.alt='Typst-Vorschau: '+s.label;image.hidden=true;
+   const fallback=document.createElement('div');fallback.className='style-placeholder';fallback.style.background=s.background;fallback.style.color=s.accent;fallback.style.borderColor=s.accent;fallback.textContent=(s.showIcon?s.icon+' ':'')+s.label;
+   const title=document.createElement('strong');title.textContent=s.label;const code=document.createElement('code');code.textContent='#'+s.id+'[...]';
+   const actions=document.createElement('div');actions.className='media-controls';
+   actions.append(styleButton('Einfügen',()=>{if(!active)void task(()=>applyStyle(s));}),styleButton('Bearbeiten',()=>editStyle(s)),styleButton(s.favorite?'★':'☆',()=>void task(()=>storeStyles(styleUI.styles.map(x=>x.id===s.id?{...x,favorite:!x.favorite}:x)))),styleButton('Kopie',()=>editStyle({...s,id:s.id.slice(0,41)+'-kopie',label:s.label+' Kopie'},true)),styleButton('Löschen',()=>void task(async()=>{if(confirm('Stil '+s.label+' entfernen? Bestehende Aufrufe können danach fehlschlagen.'))await storeStyles(styleUI.styles.filter(x=>x.id!==s.id));})));
+   card.append(fallback,image,title,code,actions);grid.append(card);previews.push({s,image,fallback});
+  }details.append(grid);host.append(details);
+ }
+ if(!visible.length)host.textContent='Keine passenden Stile.';
+ const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);const job=previews.find(x=>x.fallback===entry.target);if(job)queueStylePreview(job,generation);}}, {root:host,rootMargin:'100px'});
+ for(const job of previews)observer.observe(job.fallback);
+ styleUI.observer?.disconnect();styleUI.observer=observer;
+}
+let previewChain=Promise.resolve();
+function queueStylePreview(job,generation){previewChain=previewChain.catch(()=>{}).then(async()=>{
+ if(generation!==styleUI.generation||!$('stylesDialog').open)return;
+ try{const r=await request(base()+'/style-preview?id='+encodeURIComponent(job.s.id));const blob=await r.blob();if(generation!==styleUI.generation)return;const u=URL.createObjectURL(blob);styleUI.urls.push(u);job.image.src=u;job.image.hidden=false;job.fallback.hidden=true;}
+ catch(e){if(generation===styleUI.generation)job.fallback.title='Vorschau nicht verfügbar: '+e.message;}
+});}
+async function openStyles(){await saveAll();const r=await api(base()+'/styles');styleUI.styles=r.styles;styleUI.installed=r.installed;$('styleEdit').hidden=true;styleGroups();$('stylesDialog').showModal();styleMessage(r.installed?'Projektbibliothek':'Grundbestand – wird bei erster Verwendung übernommen');renderStyles();}
+async function storeStyles(styles){
+ await saveAll();const r=await api(base()+'/styles','PUT',{styles});styleUI.styles=r.styles;styleUI.installed=true;
+ for(const p of ['stile.typ','stile.json'])if(tabs.has(p))closeTab(p);
+ await refresh();styleGroups();renderStyles();styleMessage('Stilbibliothek gespeichert');stale();
+}
+const styleFields={id:'styleId',label:'styleLabel',group:'styleGroupName',icon:'styleIcon',accent:'styleAccent',background:'styleBackground',color:'styleColor',font:'styleFont',size:'styleSize',weight:'styleWeight',stroke:'styleStroke',radius:'styleRadius',padding:'stylePadding',spacing:'styleSpacing',heading:'styleHeading',showIcon:'styleShowIcon',numbered:'styleNumbered',teacher:'styleTeacher',breakable:'styleBreakable',field:'styleField',hidden:'styleHiddenEdit'};
+function editStyle(s,isNew=false){
+ styleUI.editing=isNew?null:s.id;styleUI.editingFavorite=!!s.favorite;
+ for(const [k,id] of Object.entries(styleFields)){const el=$(id);if(el.type==='checkbox')el.checked=!!s[k];else el.value=s[k]??'';}
+ $('styleId').readOnly=!isNew;$('styleEdit').hidden=false;$('styleEdit').scrollIntoView({block:'start'});
+ $('styleFontNames').replaceChildren(...fontNames.map(n=>new Option(n)));
+}
+function styleFromForm(){const s={favorite:styleUI.editingFavorite};for(const [k,id] of Object.entries(styleFields)){const el=$(id);s[k]=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;}return s;}
+function styleInsertion(s,body,options={}){
+ const args=[];if(options.punkte>0)args.push('punkte: '+options.punkte);if(options.dauer)args.push('dauer: '+JSON.stringify(options.dauer));if(options.sozialform)args.push('sozialform: '+JSON.stringify(options.sozialform));if(options.niveau)args.push('niveau: '+JSON.stringify(options.niveau));if(s.field)args.push('zeilen: '+(options.zeilen||3));
+ return '#'+s.id+(args.length?'('+args.join(', ')+')':'')+'['+(body||(s.field?'':'Text'))+']';
+}
+async function applyStyle(s){
+ if(!current.endsWith('.typ')||current==='stile.typ'){styleMessage('Bitte zuerst eine Typst-Inhaltsdatei öffnen.');return;}
+ const file=current,selection=getEditorSelection(),opts={};
+ if(s.numbered){const p=prompt('Punkte (0 = keine)','0');if(p===null)return;opts.punkte=Number(p);if(!Number.isInteger(opts.punkte)||opts.punkte<0||opts.punkte>10000)throw Error('Ungültige Punkte');opts.dauer=prompt('Bearbeitungszeit (optional)','')||'';opts.sozialform=prompt('Sozialform (optional)','')||'';opts.niveau=prompt('Niveau (optional)','')||'';}
+ if(s.field){const n=prompt('Anzahl Schreiblinien','3');if(n===null)return;opts.zeilen=Number(n);if(!Number.isInteger(opts.zeilen)||opts.zeilen<1||opts.zeilen>30)throw Error('1–30 Zeilen erforderlich');}
+ if(!styleUI.installed)await storeStyles(styleUI.styles);
+ const t=tabs.get(file),source=t.value,imp='#import '+JSON.stringify(typstRelative(file,'stile.typ'))+': *';
+ const has=source.split('\n').some(l=>l.trim()===imp),model=editor?.getModel();
+ if(model&&current===file){const range=editor.getSelection(),code=styleInsertion(s,model.getValueInRange(range),opts);model.pushStackElement();model.pushEditOperations(null,[{range,text:code}],()=>null);if(!has)model.pushEditOperations(null,[{range:new monaco.Range(1,1,1,1),text:imp+'\n'}],()=>null);model.pushStackElement();}
+ else if(current===file){selection.replace(styleInsertion(s,selection.text,opts));if(!has){$('fallback').value=imp+'\n'+$('fallback').value;change($('fallback').value);}}
+ $('stylesDialog').close();status('Logischer Stil eingefügt: '+s.label);schedule();
+}
+function initStyles035(){
+ $('stylesOpen').onclick=()=>void task(openStyles);$('stylesClose').onclick=()=>$('stylesDialog').close();$('stylesDialog').addEventListener('close',()=>{clearStylePreviews();styleUI.observer?.disconnect();});
+ for(const id of ['styleQuery','styleGroup','styleFavorites','styleHidden'])$(id).oninput=renderStyles;
+ $('styleEditClose').onclick=()=>$('styleEdit').hidden=true;
+ $('styleNew').onclick=()=>editStyle({...styleUI.styles[0],id:'eigener-stil',label:'Eigener Stil',group:$('styleGroup').value||'Eigene Stile',favorite:false,numbered:false,teacher:false,field:false,hidden:false},true);
+ $('styleGroupRename').onclick=()=>void task(async()=>{const old=$('styleGroup').value;if(!old){styleMessage('Bitte eine Gruppe auswählen');return;}const name=ask('Neuer Gruppenname',old);if(name)await storeStyles(styleUI.styles.map(s=>s.group===old?{...s,group:name}:s));});
+ $('styleForm').onsubmit=e=>{e.preventDefault();void task(async()=>{const s=styleFromForm();if(styleUI.editing===null&&styleUI.styles.some(x=>x.id===s.id))throw Error('Stilname existiert bereits');await storeStyles(styleUI.editing===null?[...styleUI.styles,s]:styleUI.styles.map(x=>x.id===styleUI.editing?s:x));$('styleEdit').hidden=true;});};
+ $('styleExport').onclick=()=>download(new Blob([JSON.stringify({version:1,styles:styleUI.styles},null,2)],{type:'application/json'}),'stile.json');
+ $('styleImport').onclick=()=>$('styleImportFile').click();
+ $('styleImportFile').onchange=()=>{const f=$('styleImportFile').files[0];$('styleImportFile').value='';if(!f)return;void task(async()=>{if(f.size>256*1024)throw Error('Stilbibliothek zu groß');const d=JSON.parse(await f.text());if(!Array.isArray(d.styles))throw Error('Ungültige Stilbibliothek');if(confirm('Stile mit gleichen Befehlsnamen ersetzen und neue ergänzen?')){const m=new Map(styleUI.styles.map(s=>[s.id,s]));for(const s of d.styles)m.set(s.id,s);await storeStyles([...m.values()]);}});};
+ $('studioMode').onchange=()=>{setPreview(null);if(project&&main)void task(compile);};
+}
+// END STYLE UI 035
+
+initEditor026();initMedia030();initStyles035();
 if(window.require){window.require.config({paths:{vs:PREFIX+'/monaco/vs'}});window.require(['vs/editor/editor.main'],()=>{monaco.languages.register({id:'typst'});installTypstIntelliSense(monaco);installEditorNavigation(monaco);installMarkdownCompletion(monaco);monaco.languages.setMonarchTokensProvider('typst',{tokenizer:{root:[[/\/\/.*$/,'comment'],[/\/\*/,'comment','@comment'],[/^\s*=+\s.*$/,'keyword'],[/"(?:[^"\\]|\\.)*"/,'string'],[/#[a-zA-Z_][\w-]*/,'keyword'],[/\b(?:let|set|show|import|include|if|else|for|in|return|true|false|none|auto)\b/,'keyword'],[/\b\d+(?:\.\d+)?(?:pt|cm|mm|em|%|fr)?/,'number'],[/[{}()[\]]/,'delimiter'],[/\$[^$]*\$/,'string'],[/\*[^*]+\*/,'strong']],comment:[[/[^/*]+/,'comment'],[/\*\//,'comment','@pop'],[/[/*]/,'comment']]}});monaco.languages.setLanguageConfiguration('typst',{wordPattern:/[A-Za-z_][\w-]*/g,comments:{lineComment:'//',blockComment:['/*','*/']},brackets:[['{','}'],['[',']'],['(',')']],autoClosingPairs:[{open:'(',close:')'},{open:'[',close:']'},{open:'{',close:'}'},{open:'"',close:'"'}],indentationRules:{increaseIndentPattern:/[\[{(]\s*$/,decreaseIndentPattern:/^\s*[\]})]/}});$('editorHost').hidden=false;$('fallback').hidden=true;editor=monaco.editor.create($('editorHost'),{automaticLayout:true,theme:document.documentElement.dataset.theme==='dark'?'vs-dark':'vs',model:null,minimap:{enabled:false},fontSize:14,tabSize:2,insertSpaces:true,wordWrap:'on',scrollBeyondLastLine:false,quickSuggestions:{other:'on',comments:'off',strings:'on'},suggestOnTriggerCharacters:true,tabCompletion:'on',snippetSuggestions:'inline',acceptSuggestionOnEnter:'on',wordBasedSuggestions:'off'});editor.onDidChangeCursorPosition(position);editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.KeyS,()=>void task(saveAll));editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Enter,()=>void task(compile));ready=true;applyEditorSettings();showEditor();},()=>status('Monaco nicht geladen; einfacher Editor aktiv',true));}controls();
 
 let identity=null;
