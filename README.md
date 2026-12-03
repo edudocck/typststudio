@@ -21,3 +21,7 @@ Never commit credentials (`server.env`, API key hashes, tokens, private keys), w
 ## 0.2.4.1
 
 Administrator: clearly labeled download-and-install button and installed version/status shown on opening Administration. Install 0.2.4 once using the bootstrap script, then apply 0.2.4.1 via the GUI. No privileged helper or system changes in this patch.
+
+## 0.2.4.2 – cleanup race fix
+
+Font previews and ZIP exports now finish removing temporary files before sending the HTTP response, preventing a subsequent sequential request from failing with HTTP 409 while the operation lock is held. The 0.2.4 bootstrap installer contains the same fix; a server still on 0.2.3 can run it and then update through the administrator UI. The real compiler regression tests remain mandatory during bootstrap.
