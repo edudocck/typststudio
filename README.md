@@ -1,4 +1,4 @@
-# Typst Studio 0.2.4.1
+# Typst Studio 0.2.5
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -25,3 +25,7 @@ Administrator: clearly labeled download-and-install button and installed version
 ## 0.2.4.2 – cleanup race fix
 
 Font previews and ZIP exports now finish removing temporary files before sending the HTTP response, preventing a subsequent sequential request from failing with HTTP 409 while the operation lock is held. The 0.2.4 bootstrap installer contains the same fix; a server still on 0.2.3 can run it and then update through the administrator UI. The real compiler regression tests remain mandatory during bootstrap.
+
+## 0.2.5
+
+Monaco: client-side Typst completions, contextual parameters and selected values, German hover help, project paths, workspace fonts and snippets. Ctrl+Space invokes suggestions. Structured compiler diagnostics list with file/line/column navigation, German rule-based explanation and suggested checks, original Typst output and per-file markers. No new runtime dependencies. The completion scanner and suggestions are heuristic, not a full language server or AI. Tests: node tests/editor.test.cjs.
