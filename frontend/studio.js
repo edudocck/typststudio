@@ -851,14 +851,14 @@ const designItem040=()=>designUI040.catalog?.designs.find(d=>d.id===designUI040.
 function designStatus040(text,error=false){const e=$('designStatus040');e.textContent=text;e.classList.toggle('error',error);}
 function designField040(label,type,opts=[],value){
  const wrap=document.createElement('label');wrap.textContent=label;let el;
- if(type==='select'){el=document.createElement('select');const labels={none:'Keine',left:'Links',center:'Zentriert',right:'Rechts',outline:'Outline',color:'Farbig',mono:'Schwarz-Weiß',symbol:'Textsymbole'};for(const v of opts)el.add(new Option(labels[v]||v,v));}
+ if(type==='select'){el=document.createElement('select');const labels={none:'Keine',left:'Links',center:'Zentriert',right:'Rechts',outline:'Outline',color:'Farbig',mono:'Schwarz-Weiß',symbol:'Textsymbole'};for(const v of opts.flat())el.add(new Option(labels[v]||v,v));el.required=true;}
  else if(type==='textarea'){el=document.createElement('textarea');el.rows=3;el.maxLength=1000;}
  else{el=document.createElement('input');el.type=type==='font'?'text':type;if(type==='number'){el.min=opts[0];el.max=opts[1];el.step=opts[2];el.required=true;}else if(type==='font'){el.setAttribute('list','designFontList040');el.maxLength=120;el.required=true;}else if(type==='text')el.maxLength=500;}
  if(type==='checkbox')el.checked=!!value;else el.value=value??'';
  if(type==='checkbox'){wrap.textContent='';wrap.append(el,document.createTextNode(' '+label));wrap.classList.add('design-check040');}else wrap.append(el);
- return {wrap,el,type};
+ return {wrap,el,type,label};
 }
-function designReadField040(f){return f.type==='checkbox'?f.el.checked:f.type==='number'?Number(f.el.value):f.el.value;}
+function designReadField040(f){if(f.type==='select'&&(!f.el.value||f.el.selectedIndex<0))throw Error(f.label+': Bitte eine gültige Auswahl treffen.');if(f.type==='number'&&(!f.el.value||!f.el.validity.valid))throw Error(f.label+': Bitte eine Zahl zwischen '+f.el.min+' und '+f.el.max+' eingeben.');if(f.type==='font'&&!f.el.value.trim())throw Error(f.label+': Schriftfamilie erforderlich.');return f.type==='checkbox'?f.el.checked:f.type==='number'?Number(f.el.value):f.el.value;}
 function designGroup040(host,title,open=false){const el=document.createElement('details');el.open=open;const sum=document.createElement('summary');sum.textContent=title;const fields=document.createElement('div');fields.className='design-fields040';el.append(sum,fields);host.append(el);return fields;}
 function designRenderFields040(){
  const host=$('designFields040'),d=designUI040.design;host.replaceChildren();designUI040.fields.clear();if(!d)return;

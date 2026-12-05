@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.4.0';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.4.0.1';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.4.0'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.4.0.1'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -401,8 +401,8 @@ const designFiles040=['layout.typ','variablen.typ','design.json','design-logo.pn
 const variableFields040=['titel','untertitel','institution','bildungsgang','lernfeld','klasse','autor','datum','absender','empfaenger','betreff'];
 const dText040=(v,max=500)=>{if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b-\x1f\x7f]/.test(v))throw fail(400,'Ungültiger Textwert');return v;};
 const dColor040=v=>{if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))throw fail(400,'Ungültige Farbe');return v.toLowerCase();};
-const dNum040=(v,min,max)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw fail(400,'Ungültiger Zahlenwert');return v;};
-const dChoice040=(v,opts)=>{if(!opts.includes(v))throw fail(400,'Ungültige Auswahl');return v;};
+const dNum040=(v,min,max)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw fail(400,'Zahl zwischen '+min+' und '+max+' erforderlich');return v;};
+const dChoice040=(v,opts)=>{if(!opts.includes(v))throw fail(400,'Ungültige Auswahl. Erlaubt: '+opts.join(', '));return v;};
 const dBool040=v=>{if(typeof v!=='boolean')throw fail(400,'Ungültiger Schalter');return v;};
 function logo040(v){
  if(v==='')return '';
@@ -410,18 +410,20 @@ function logo040(v){
  const bytes=Buffer.from(v,'base64');if(bytes.length<33||bytes.length>256*1024||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.toString('ascii',12,16)!=='IHDR'||bytes.readUInt32BE(16)<1||bytes.readUInt32BE(20)<1||bytes.readUInt32BE(16)>3000||bytes.readUInt32BE(20)>3000)throw fail(400,'Logo: gültiges PNG bis 3000 × 3000 Pixel erforderlich');
  return bytes.toString('base64');
 }
+const designLabels040={"font":"Grundschrift","headingFont":"Überschriftenschrift","primary":"Primärfarbe","secondary":"Sekundärfarbe","accent":"Akzentfarbe","background":"Box-Hintergrund","ink":"Textfarbe","tableHeader":"Erste Tabellenzeile","tableStripe":"Alternierende Zeilen","captionColor":"Farbe Bildbeschriftung","landscape":"Querformat","justify":"Blocksatz","headerLine":"Trennlinie","pageNumbers":"Seitenzahlen","showDate":"Datum in Fußzeile","top":"Rand oben (mm)","bottom":"Rand unten (mm)","left":"Rand links (mm)","right":"Rand rechts (mm)","size":"Grundschrift (pt)","leading":"Zeilenabstand (em)","paragraph":"Absatzabstand (em)","indent":"Erstzeileneinzug (mm)","logoHeight":"Logo-Höhe (mm)","tableStroke":"Tabellenrahmen (pt)","tableInset":"Zellinnenabstand (pt)","captionSize":"Bildbeschriftung (pt)","figureStroke":"Bildrahmen (pt)","outlineDepth":"Gliederungstiefe","outlineSize":"Inhaltsverzeichnis (pt)","coverTitleSize":"Deckblatt-Titel (pt)","boxRadius":"Eckenradius (pt)","boxStroke":"Box-Rahmen (pt)","boxPadding":"Box-Innenabstand (pt)","boxSpacing":"Box-Abstand (pt)","boxSize":"Box-Grundschrift (pt)","paper":"Papierformat","numbering":"Überschriftennummerierung","headerAlign":"Kopfzeile ausrichten","footerAlign":"Fußzeile ausrichten","iconSet":"Icon-Set","listMarker":"Aufzählungszeichen","enumNumbering":"Nummerierte Liste","header":"Kopfzeile","footer":"Fußzeile","logo":"Logo"};
+function checkDesignField040(key,fn){try{return fn();}catch(e){if(e.status===400)throw fail(400,(designLabels040[key]||key)+': '+e.message);throw e;}}
 function cleanDesign040(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input))throw fail(400,'Ungültiges Design');
  const d={...standardDesign040,...input},o={};
- for(const k of ['font','headingFont']){o[k]=dText040(d[k],120).trim();if(!o[k])throw fail(400,'Schriftfamilie erforderlich');}
- for(const k of ['primary','secondary','accent','background','ink','tableHeader','tableStripe','captionColor'])o[k]=dColor040(d[k]);
- for(const k of ['landscape','justify','headerLine','pageNumbers','showDate'])o[k]=dBool040(d[k]);
- for(const [k,min,max] of [['top',8,60],['bottom',8,60],['left',5,60],['right',5,60],['size',6,36],['leading',.15,2],['paragraph',0,3],['indent',0,20],['logoHeight',4,28],['tableStroke',0,4],['tableInset',0,24],['captionSize',6,20],['figureStroke',0,4],['outlineDepth',1,6],['outlineSize',6,24],['coverTitleSize',16,64],['boxRadius',0,24],['boxStroke',0,5],['boxPadding',0,36],['boxSpacing',0,36],['boxSize',6,36]])o[k]=dNum040(d[k],min,max);
+ for(const k of ['font','headingFont']){o[k]=checkDesignField040(k,()=>{const v=dText040(d[k],120).trim();if(!v)throw fail(400,'Schriftfamilie erforderlich');return v;});}
+ for(const k of ['primary','secondary','accent','background','ink','tableHeader','tableStripe','captionColor'])o[k]=checkDesignField040(k,()=>dColor040(d[k]));
+ for(const k of ['landscape','justify','headerLine','pageNumbers','showDate'])o[k]=checkDesignField040(k,()=>dBool040(d[k]));
+ for(const [k,min,max] of [['top',8,60],['bottom',8,60],['left',5,60],['right',5,60],['size',6,36],['leading',.15,2],['paragraph',0,3],['indent',0,20],['logoHeight',4,28],['tableStroke',0,4],['tableInset',0,24],['captionSize',6,20],['figureStroke',0,4],['outlineDepth',1,6],['outlineSize',6,24],['coverTitleSize',16,64],['boxRadius',0,24],['boxStroke',0,5],['boxPadding',0,36],['boxSpacing',0,36],['boxSize',6,36]])o[k]=checkDesignField040(k,()=>dNum040(d[k],min,max));
  if(!Number.isInteger(o.outlineDepth))throw fail(400,'Gliederungstiefe muss ganzzahlig sein');
- o.paper=dChoice040(d.paper,['a4','a5','a3','us-letter']);o.numbering=dChoice040(d.numbering,['none','1.','1.1','I.']);o.headerAlign=dChoice040(d.headerAlign,['left','center','right']);o.footerAlign=dChoice040(d.footerAlign,['left','center','right']);o.iconSet=dChoice040(d.iconSet,['outline','color','mono','none','symbol']);o.listMarker=dChoice040(d.listMarker,['•','–','▪','○']);o.enumNumbering=dChoice040(d.enumNumbering,['1.','a)','(1)','I.']);
- o.header=dText040(d.header,400);o.footer=dText040(d.footer,400);o.logo=logo040(d.logo);
+ o.paper=checkDesignField040('paper',()=>dChoice040(d.paper,['a4','a5','a3','us-letter']));o.numbering=checkDesignField040('numbering',()=>dChoice040(d.numbering,['none','1.','1.1','I.']));o.headerAlign=checkDesignField040('headerAlign',()=>dChoice040(d.headerAlign,['left','center','right']));o.footerAlign=checkDesignField040('footerAlign',()=>dChoice040(d.footerAlign,['left','center','right']));o.iconSet=checkDesignField040('iconSet',()=>dChoice040(d.iconSet,['outline','color','mono','none','symbol']));o.listMarker=checkDesignField040('listMarker',()=>dChoice040(d.listMarker,['•','–','▪','○']));o.enumNumbering=checkDesignField040('enumNumbering',()=>dChoice040(d.enumNumbering,['1.','a)','(1)','I.']));
+ o.header=checkDesignField040('header',()=>dText040(d.header,400));o.footer=checkDesignField040('footer',()=>dText040(d.footer,400));o.logo=checkDesignField040('logo',()=>logo040(d.logo));
  if(!Array.isArray(d.headings)||d.headings.length!==6)throw fail(400,'Sechs Überschriftenebenen erforderlich');
- o.headings=d.headings.map(h=>({size:dNum040(h?.size,6,64),color:dColor040(h?.color),above:dNum040(h?.above,0,36),below:dNum040(h?.below,0,36)}));
+ o.headings=d.headings.map((h,i)=>({size:checkDesignField040('Überschrift Ebene '+(i+1)+' – Größe',()=>dNum040(h?.size,6,64)),color:checkDesignField040('Überschrift Ebene '+(i+1)+' – Farbe',()=>dColor040(h?.color)),above:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand davor',()=>dNum040(h?.above,0,36)),below:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand danach',()=>dNum040(h?.below,0,36))}));
  return o;
 }
 function cleanVariables040(input={},defaults={}){
