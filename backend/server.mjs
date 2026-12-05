@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.7';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.8';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.7'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.8'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -165,11 +165,15 @@ function iconSvg(s){
  const color=set==='mono'?'#222222':set==='color'?'#ffffff':accent;
  return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'+(set==='color'?'<rect x="0" y="0" width="24" height="24" rx="5" fill="'+accent+'"/>':'')+'<path d="'+styleShapes[shape]+'" fill="none" stroke="'+color+'" stroke-width="'+(set==='mono'?2:1.6)+'" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 }
-function styleSource(styles){
+function styleSource037(styles){
  if(!styles.some(s=>s.iconSet&&s.iconSet!=='symbol'))return legacyStyleSource(styles);
  let out=legacyStyleSource(styles);
  for(const s of styles){const svg=iconSvg(s),old='icon: '+JSON.stringify(s.showIcon?s.icon:'')+', accent:',next=svg?'image(bytes('+JSON.stringify(svg)+'), width: 10pt)':s.iconSet==='none'?'""':null;if(!next)continue;const start=out.indexOf('\n#let '+s.id+'(body,');if(start<0)continue;const end=out.indexOf('\n',start+1),line=out.slice(start,end<0?undefined:end);out=out.slice(0,start)+line.replace(old,()=> 'icon: '+next+', accent:')+(end<0?'':out.slice(end));}
  return out;
+}
+function styleSource(styles){
+ const old=styleSource037(styles);
+ return old.replace('#if icon != "" [#icon #h(3pt)]','#if icon != "" [#box(baseline: 20%)[#icon]#h(4pt)]');
 }
 function initialStyles037(){return defaultStyles.map(s=>({...s,iconSet:'outline',iconShape:styleShape(s)}));}
 async function styleAvailability(p){
@@ -178,14 +182,21 @@ async function styleAvailability(p){
 }
 async function ensureStyles037(p,workspace,OUT,id){
  const a=await styleAvailability(p);
- if(a.code&&a.config)return 'existing';
+ if(a.code&&a.config){
+  const previous=await readStyles(p),code=await locate(p,styleCodeName),source=await fs.readFile(code,'utf8'),next=styleSource(previous.styles);
+  if(source===next)return 'existing';
+  if(source!==styleSource037(previous.styles))return 'custom';
+  const delta=Buffer.byteLength(next)-Buffer.byteLength(source);
+  await quota(p,delta);await access.quota(workspace,delta);
+  await atomic(code,next);await invalidate(OUT,id);return 'migrated-header';
+ }
  if(a.code&&!a.config){
   const source=await fs.readFile(await locate(p,styleCodeName),'utf8'),sets=[defaultStyles,initialStyles037()];
-  const styles=sets.find(x=>source===styleSource(x));
+  const styles=sets.find(x=>source===styleSource(x)||source===styleSource037(x));
   if(!styles)return 'custom';
   const data=JSON.stringify({version:1,styles},null,2)+'\n';
   await quota(p,Buffer.byteLength(data));await access.quota(workspace,Buffer.byteLength(data));
-  await atomic(await locate(p,styleConfigName,true),data);return 'restored-config';
+  await atomic(await locate(p,styleConfigName,true),data);return await ensureStyles037(p,workspace,OUT,id);
  }
  if(a.config&&!a.code){const previous=await readStyles(p);await saveStyles(p,workspace,OUT,id,previous.styles);return 'restored-code';}
  await saveStyles(p,workspace,OUT,id,initialStyles037());return 'installed';
@@ -202,7 +213,7 @@ async function saveStyles(p,workspace,OUT,id,styles){
  const conf=await locate(p,styleConfigName,true),code=await locate(p,styleCodeName,true);
  const previous=await readStyles(p);
  const oldCode=await exists(code)?await fs.readFile(code,'utf8'):null;
- if(oldCode!==null&&(!previous.installed||oldCode!==styleSource(previous.styles)))throw fail(409,'stile.typ wurde manuell verändert. Bitte sichern und umbenennen; keine Datei wird überschrieben.');
+ if(oldCode!==null&&(!previous.installed||(oldCode!==styleSource(previous.styles)&&oldCode!==styleSource037(previous.styles))))throw fail(409,'stile.typ wurde manuell verändert. Bitte sichern und umbenennen; keine Datei wird überschrieben.');
  const next=styleSource(styles),data=JSON.stringify({version:1,styles},null,2)+'\n';
  const oldConf=await exists(conf)?await fs.readFile(conf,'utf8'):null;
  const delta=Buffer.byteLength(data)+Buffer.byteLength(next)-Buffer.byteLength(oldConf||'')-Buffer.byteLength(oldCode||'');
@@ -352,8 +363,26 @@ async function pdfInspectPage(file,page,revision){
 }
 // END PDF INSPECTOR 037
 
+
+const brandLogo038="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",brandFavicon038="UklGRqgBAABXRUJQVlA4IJwBAAAQCACdASogACAAPvVkqU4qpSOiMAgBUB6JbACxJUDc17UbaC7QN5hfARgHYDWBjG2gAtW2aPbyeT1trZdDDKyEbU5WNNQwZ/QAAP7+LxIaW1CW02UxzyHQX/lWXUtwyXaY9gUig3r7I+MfPpdMb6MyV39zrt6J5ks+06VMW4Fb763qydRg5fprwpv//9xPhlOiPMMOdZn5r7eyluejvy9JfcJZxGtJZpT1FV8zKP5+DTb/jQOkwiQQrSvpeoBIY8DQ7TP46cohrUchHU6GGq09U0g9efWPwasnZyxq4XLvjjkE9DhGnuiugfIigpigDlk9AaRTyABUn6hkzAjlObewtK9w2tA7R87R0nBWXqlunNKVCuyNKnN9l149xU5KV5BUBnO+3ZVM4Mxuqb3TfejIfj/97o3tiXVv0Cd64rME0jEEwnCP85wL32uxzpmdGCJFa5P1tWE9//Zjzn6rbnriRGaQdocMm2U8+KpcxDnjQVrv8uUkvrnEuZ+EsAw82h1D+yVYt/AAOoXxCzjtfvcebZSf56E9isH7hgAA";
+let aboutCache038=null,aboutPromise038=null;
+async function aboutVersions038(){
+ if(aboutCache038&&Date.now()-aboutCache038.at<3600000)return aboutCache038.data;
+ if(aboutPromise038)return aboutPromise038;
+ aboutPromise038=(async()=>{
+  const versions={node:process.version};
+  const items=[['typst',path.join(BASE,'bin/typst'),['--version']],['poppler','/usr/bin/pdftoppm',['-v']],['python','/usr/bin/python3',['--version']],['fontconfig','/usr/bin/fc-match',['--version']],['git','/usr/bin/git',['--version']],['curl','/usr/bin/curl',['--version']]];
+  for(const [key,program,args] of items){try{const {stdout,stderr}=await exec(program,args,{timeout:3000,maxBuffer:16384,env:{PATH:'/usr/bin:/bin',LANG:'C'}});versions[key]=(stdout||stderr).split('\n')[0].trim().slice(0,160);}catch{versions[key]='Nicht ermittelt';}}
+  try{const p=JSON.parse(await fs.readFile(path.join(FRONT,'monaco','package.json'),'utf8'));versions.monaco=typeof p.version==='string'?p.version.slice(0,80):'Nicht ermittelt';}catch{versions.monaco='Nicht ermittelt';}
+  const data={application:'EduScriptStudio',version:VERSION,versions};aboutCache038={at:Date.now(),data};return data;
+ })();
+ try{return await aboutPromise038;}finally{aboutPromise038=null;}
+}
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
+ if(m==='GET'&&(r==='/brand-logo.webp'||r==='/favicon.webp'))return sendBinary(res,Buffer.from(r==='/brand-logo.webp'?brandLogo038:brandFavicon038,'base64'),'image/webp');
+ if(m==='GET'&&r==='/api/about')return json(res,200,await aboutVersions038());
  if(m==='GET'&&(r==='/'||r==='/studio.css'||r==='/studio.js'||r.startsWith('/monaco/'))){const file=await locate(FRONT,r==='/'?'index.html':decodeURIComponent(r.slice(1)));const st=await fs.stat(file);if(!st.isFile())throw fail(404,'Nicht gefunden');const b=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':r.startsWith('/monaco/')?'public, max-age=86400':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; img-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});return res.end(b);}
  const bearer=access.authenticate(req),identity=req.headers.authorization?bearer:sessionIdentity(req);
  if(identity&&accountByWorkspace(identity.workspace)?.active===false&&identity.id!=='bootstrap')throw fail(403,'Konto gesperrt');
@@ -378,7 +407,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(kind==='keys'&&!op&&m==='DELETE')return json(res,200,access.deleteKey(id));
    }throw fail(404,'Nicht gefunden');
  }
- if(r==='/api/status'&&m==='GET')return json(res,200,{application:'Typst Studio',version:VERSION,typst:(await run(path.join(BASE,'bin/typst'),['--version'])).stdout.trim(),busy});
+ if(r==='/api/status'&&m==='GET')return json(res,200,{application:'EduScriptStudio',version:VERSION,typst:(await run(path.join(BASE,'bin/typst'),['--version'])).stdout.trim(),busy});
  if(r==='/api/fonts'&&m==='GET')return await locked(async()=>{await fonts.ensure(workspace);return json(res,200,{fonts:(await run(path.join(BASE,'bin/typst'),['fonts',...fonts.args(workspace)])).stdout.trim().split('\n')});});
  if(r==='/api/font-files'&&m==='GET')return await locked(async()=>json(res,200,{files:await fonts.list(workspace)}));
  if(r==='/api/font-files'&&['POST','DELETE'].includes(m)){const d=await body(req);return await locked(async()=>json(res,m==='POST'?201:200,m==='POST'?await fonts.upload(workspace,identity.role,d,decode):await fonts.remove(workspace,identity.role,d)));}
@@ -389,7 +418,7 @@ const server=http.createServer(async(req,res)=>{try{
  const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
- if(action==='styles'&&m==='GET'){const a=await styleAvailability(p);if(!a.code||!a.config)await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
+ if(action==='styles'&&m==='GET'){await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
  if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});
  if(action==='media'&&m==='GET')return await locked(async()=>{const info=await mediaIndex(p);return json(res,200,{...info,workspaceBytes:await access.usage(workspace),workspaceLimit:access.workspace(workspace).limitMiB*1024**2,projectLimit:MAXPROJECT});});
@@ -400,7 +429,7 @@ const server=http.createServer(async(req,res)=>{try{
   return await locked(async()=>{const live=await project(ROOT,id);return json(res,200,await writeMedia(live,id,workspace,OUT,d,bytes));});
  }
 
- if(m==='GET'&&(!action||action==='tree')){let styleWarning='';const a=await styleAvailability(p);if(!a.code||!a.config){try{await locked(()=>ensureStyles037(p,workspace,OUT,id));}catch(e){if(e.status===409)throw e;styleWarning='Stilbibliothek: '+e.message;}}return json(res,200,{id,main:await mainFile(p),files:await walk(p),styleWarning});}
+ if(m==='GET'&&(!action||action==='tree')){let styleWarning='';try{await locked(()=>ensureStyles037(p,workspace,OUT,id));}catch(e){if(e.status===409)throw e;styleWarning='Stilbibliothek: '+e.message;}return json(res,200,{id,main:await mainFile(p),files:await walk(p),styleWarning});}
  if(m==='GET'&&action==='file'){const f=await locate(p,u.searchParams.get('path'));if(u.searchParams.get('raw')==='1')return await binary(res,f,'application/octet-stream',path.basename(f));if(!/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f))throw fail(400,'Datei ist nicht als Text editierbar');const s=await fs.stat(f);if(s.size>2*1024*1024)throw fail(413,'Textdatei zu groß');return json(res,200,{source:await fs.readFile(f,'utf8')});}
  if(m==='GET'&&action==='pdf-info')return await locked(async()=>{const file=path.join(OUT,id,'document.pdf');const revision=await pdfRevision(file);return json(res,200,{revision,pages:await pdfPageCount(file)});});
  if(m==='GET'&&action==='pdf-page')return await locked(async()=>json(res,200,await pdfInspectPage(path.join(OUT,id,'document.pdf'),Number(u.searchParams.get('page')),u.searchParams.get('revision'))));
@@ -419,4 +448,4 @@ const server=http.createServer(async(req,res)=>{try{
  else throw fail(404,'Nicht gefunden');return json(res,200,{ok:true});});
  }catch(e){if(res.headersSent)return res.end();let s=e.status||(e.code==='ENOENT'?404:e.code==='EEXIST'?409:500);return json(res,s,{error:s===500?'Interner Fehler':e.message});}});
 server.requestTimeout=70000;server.headersTimeout=10000;
-await fs.mkdir(access.paths('privat').out,{recursive:true});server.listen(Number(process.env.PORT||8095),process.env.HOST||'127.0.0.1',()=>console.log('Typst Studio '+VERSION));
+await fs.mkdir(access.paths('privat').out,{recursive:true});server.listen(Number(process.env.PORT||8095),process.env.HOST||'127.0.0.1',()=>console.log('EduScriptStudio '+VERSION));
