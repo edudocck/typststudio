@@ -29,7 +29,7 @@ async function safeTree(p){for(const e of await fs.readdir(p,{withFileTypes:true
 async function meta(p){try{return JSON.parse(await fs.readFile(path.join(p,'.studio.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return {};throw e;}}
 async function atomic(p,data){const tmp=path.join(path.dirname(p),'.tmp-'+crypto.randomUUID());try{await fs.writeFile(tmp,data,{mode:0o640,flag:'wx'});await fs.rename(tmp,p);}finally{await fs.rm(tmp,{force:true});}}
 async function saveMeta(p,m){await atomic(path.join(p,'.studio.json'),JSON.stringify(m));}
-async function mainFile(p){const m=await meta(p);const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ'));return files.some(e=>e.path===m.main)?m.main:files.find(e=>e.path==='main.typ')?.path||files[0]?.path||null;}
+async function mainFile(p){const m=await meta(p);const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&e.path!==styleCodeName);return files.some(e=>e.path===m.main)?m.main:files.find(e=>e.path==='main.typ')?.path||files[0]?.path||null;}
 async function invalidate(OUT,id){await fs.rm(path.join(OUT,id),{recursive:true,force:true});}
 async function run(program,args,cwd=BASE){return exec(program,args,{cwd,env:{PATH:'/usr/bin:/bin',HOME:BASE,XDG_CACHE_HOME:path.join(BASE,'cache'),LANG:'C.UTF-8'},timeout:30000,killSignal:'SIGKILL',maxBuffer:1024*1024});}
 async function body(req){let n=0,parts=[];for await(const b of req){n+=b.length;if(n>MAX*1.4)throw fail(413,'Anfrage zu groß');parts.push(b);}try{const d=JSON.parse(Buffer.concat(parts).toString('utf8'));if(!d||typeof d!=='object'||Array.isArray(d))throw Error();return d;}catch{throw fail(400,'Ungültiges JSON');}}
@@ -116,7 +116,7 @@ async function mediaIndex(p){
   const hash=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');
   e.sha256=hash;e.kind=mediaKind(e.path);if(!hashes.has(hash))hashes.set(hash,[]);hashes.get(hash).push(e.path);
  }
- const media=files.filter(e=>e.sha256).map(e=>({...e,references:refs.get(e.path)||[],duplicateCount:hashes.get(e.sha256).length-1,duplicates:hashes.get(e.sha256).filter(x=>x!==e.path).slice(0,20)}));
+ const media=files.filter(e=>e.sha256&&e.path!==styleConfigName).map(e=>({...e,references:refs.get(e.path)||[],duplicateCount:hashes.get(e.sha256).length-1,duplicates:hashes.get(e.sha256).filter(x=>x!==e.path).slice(0,20)}));
  const categories={image:0,pdf:0,data:0,text:0,other:0};for(const e of files)categories[mediaKind(e.path)]+=e.size;
  return {files:media,folders:entries.filter(e=>e.type==='folder').map(e=>e.path),projectBytes:files.reduce((n,e)=>n+e.size,0),categories,duplicateGroups:[...hashes.values()].filter(x=>x.length>1)};
 }
@@ -144,20 +144,57 @@ function cleanStyle(s){
  const color=(v,f)=>/^#[0-9a-f]{6}$/i.test(v)?v:f;
  const num=(v,a,b,f)=>typeof v==='number'&&Number.isFinite(v)?Math.max(a,Math.min(b,v)):f;
  const label=str(s.label,100),group=str(s.group,100);if(!label||!group)throw fail(400,'Bezeichnung und Gruppe erforderlich');
- return {id:s.id,label,group,icon:str(s.icon,12),accent:color(s.accent,'#3275ae'),background:color(s.background,'#f5f7fa'),color:color(s.color,'#222222'),font:str(s.font,120),size:num(s.size,6,36,10),weight:['regular','medium','bold'].includes(s.weight)?s.weight:'regular',stroke:num(s.stroke,0,5,.8),radius:num(s.radius,0,24,4),padding:num(s.padding,0,36,8),spacing:num(s.spacing,0,36,6),heading:s.heading!==false,showIcon:s.showIcon!==false,numbered:!!s.numbered,teacher:!!s.teacher,breakable:s.breakable!==false,hidden:!!s.hidden,favorite:!!s.favorite,field:!!s.field};
+ return {id:s.id,label,group,icon:str(s.icon,12),...(s.iconSet===undefined?{}:{iconSet:['outline','color','mono','none','symbol'].includes(s.iconSet)?s.iconSet:'symbol'}),...(s.iconShape===undefined?{}:{iconShape:['book','bulb','task','warning','check','math','note','info','quote','code','link','target','recipe','experiment','folder','arrow'].includes(s.iconShape)?s.iconShape:'info'}),accent:color(s.accent,'#3275ae'),background:color(s.background,'#f5f7fa'),color:color(s.color,'#222222'),font:str(s.font,120),size:num(s.size,6,36,10),weight:['regular','medium','bold'].includes(s.weight)?s.weight:'regular',stroke:num(s.stroke,0,5,.8),radius:num(s.radius,0,24,4),padding:num(s.padding,0,36,8),spacing:num(s.spacing,0,36,6),heading:s.heading!==false,showIcon:s.showIcon!==false,numbered:!!s.numbered,teacher:!!s.teacher,breakable:s.breakable!==false,hidden:!!s.hidden,favorite:!!s.favorite,field:!!s.field};
 }
 function cleanLibrary(data){
  if(!Array.isArray(data)||data.length>120||!data.length)throw fail(400,'1 bis 120 Stile erforderlich');
  const styles=data.map(cleanStyle),ids=new Set();for(const s of styles){if(ids.has(s.id))throw fail(400,'Doppelter Stilname: '+s.id);ids.add(s.id);}return styles;
 }
-function styleSource(styles){
+function legacyStyleSource(styles){
  const q=JSON.stringify;let out=styleBase;
  for(const s of styles)out+='\n#let '+s.id+'(body, punkte: 0, dauer: none, sozialform: none, niveau: none, zeilen: 3) = studio-box(body, title: '+q(s.label)+', icon: '+q(s.showIcon?s.icon:'')+', accent: rgb('+q(s.accent)+'), bg: rgb('+q(s.background)+'), ink: rgb('+q(s.color)+'), font: '+q(s.font)+', size: '+s.size+'pt, weight: '+q(s.weight)+', stroke-width: '+s.stroke+'pt, radius: '+s.radius+'pt, padding: '+s.padding+'pt, spacing: '+s.spacing+'pt, heading: '+s.heading+', numbered: '+s.numbered+', teacher: '+s.teacher+', breakable: '+s.breakable+', field: '+s.field+', punkte: punkte, dauer: dauer, sozialform: sozialform, niveau: niveau, zeilen: zeilen)\n';
  return out;
 }
+
+// BEGIN STYLE LIBRARY 037
+const styleShapes={book:'M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z M12 6v15',bulb:'M9 18h6 M10 21h4 M8 14a7 7 0 1 1 8 0l-1 2H9z',task:'M7 3h10v3h3v15H4V6h3z M8 3v4h8V3 M8 11h8 M8 15h8',warning:'M12 3 22 21H2z M12 9v5 M12 17v.2',check:'M4 12l5 5L20 6',math:'M5 5h14 M5 19h14 M7 12h10 M12 8v8',note:'M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h6',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 11v6 M12 7v.2',quote:'M4 7h6v6H6l-2 4 M14 7h6v6h-4l-2 4',code:'M9 6 3 12l6 6 M15 6l6 6-6 6 M13 4l-2 16',link:'M9 15l6-6 M8 17l-2 2a4 4 0 0 1-5-5l5-5a4 4 0 0 1 5 0 M16 7l2-2a4 4 0 0 1 5 5l-5 5a4 4 0 0 1-5 0',target:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10 M12 12h.2',recipe:'M5 3v7 M9 3v7 M5 7h4 M7 10v11 M17 3v18 M17 3c-4 3-4 9 0 9',experiment:'M9 3h6 M10 3v7L4 20h16l-6-10V3 M8 15h8',folder:'M3 6h7l2 3h9v12H3z',arrow:'M3 12h18 M15 6l6 6-6 6'};
+function styleShape(s){if(s.iconShape&&styleShapes[s.iconShape])return s.iconShape;const id=s.id;return /definition|fachbegriff|gesetz|vertiefung|zusammenfassung/.test(id)?'book':/merksatz|praxistipp/.test(id)?'bulb':/aufgabe|arbeitsauftrag|anleitung/.test(id)?'task':/warnung|fehler/.test(id)?'warning':/loesung|kontrolle|checkliste|ergebnis|bewertung/.test(id)?'check':/formel|rechen/.test(id)?'math':/antwort|notiz/.test(id)?'note':/zitat/.test(id)?'quote':/code/.test(id)?'code':/digital/.test(id)?'link':/lernziel/.test(id)?'target':/rezept/.test(id)?'recipe':/experiment/.test(id)?'experiment':/material/.test(id)?'folder':/ausgang|transfer/.test(id)?'arrow':'info';}
+function iconSvg(s){
+ const shape=styleShape(s),set=s.iconSet||'symbol',accent=/^#[0-9a-f]{6}$/i.test(s.accent)?s.accent:'#3275ae';
+ if(!s.showIcon||set==='none'||set==='symbol')return null;
+ const color=set==='mono'?'#222222':set==='color'?'#ffffff':accent;
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'+(set==='color'?'<rect x="0" y="0" width="24" height="24" rx="5" fill="'+accent+'"/>':'')+'<path d="'+styleShapes[shape]+'" fill="none" stroke="'+color+'" stroke-width="'+(set==='mono'?2:1.6)+'" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function styleSource(styles){
+ if(!styles.some(s=>s.iconSet&&s.iconSet!=='symbol'))return legacyStyleSource(styles);
+ let out=legacyStyleSource(styles);
+ for(const s of styles){const svg=iconSvg(s),old='icon: '+JSON.stringify(s.showIcon?s.icon:'')+', accent:',next=svg?'image(bytes('+JSON.stringify(svg)+'), width: 10pt)':s.iconSet==='none'?'""':null;if(!next)continue;const start=out.indexOf('\n#let '+s.id+'(body,');if(start<0)continue;const end=out.indexOf('\n',start+1),line=out.slice(start,end<0?undefined:end);out=out.slice(0,start)+line.replace(old,()=> 'icon: '+next+', accent:')+(end<0?'':out.slice(end));}
+ return out;
+}
+function initialStyles037(){return defaultStyles.map(s=>({...s,iconSet:'outline',iconShape:styleShape(s)}));}
+async function styleAvailability(p){
+ const c=await locate(p,styleCodeName,true),j=await locate(p,styleConfigName,true);
+ return {code:await exists(c),config:await exists(j)};
+}
+async function ensureStyles037(p,workspace,OUT,id){
+ const a=await styleAvailability(p);
+ if(a.code&&a.config)return 'existing';
+ if(a.code&&!a.config){
+  const source=await fs.readFile(await locate(p,styleCodeName),'utf8'),sets=[defaultStyles,initialStyles037()];
+  const styles=sets.find(x=>source===styleSource(x));
+  if(!styles)return 'custom';
+  const data=JSON.stringify({version:1,styles},null,2)+'\n';
+  await quota(p,Buffer.byteLength(data));await access.quota(workspace,Buffer.byteLength(data));
+  await atomic(await locate(p,styleConfigName,true),data);return 'restored-config';
+ }
+ if(a.config&&!a.code){const previous=await readStyles(p);await saveStyles(p,workspace,OUT,id,previous.styles);return 'restored-code';}
+ await saveStyles(p,workspace,OUT,id,initialStyles037());return 'installed';
+}
+// END STYLE LIBRARY 037
+
 async function readStyles(p){
  const file=await locate(p,styleConfigName,true);
- if(!await exists(file))return {installed:false,styles:defaultStyles};
+ if(!await exists(file))return {installed:false,custom:await exists(await locate(p,styleCodeName,true)),styles:initialStyles037()};
  const st=await fs.stat(file);if(st.size>256*1024)throw fail(413,'Stilbibliothek zu groß');
  const data=JSON.parse(await fs.readFile(file,'utf8'));return {installed:true,styles:cleanLibrary(data.styles)};
 }
@@ -330,11 +367,11 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/font-sample'&&m==='GET')return await locked(async()=>{const font=u.searchParams.get('font'),sample=u.searchParams.get('text')??'Franz jagt im komplett verwahrlosten Taxi quer durch Bayern. Aa ÄÖÜ ß 0123456789';if(sample.length>300||/[\x00-\x08\x0b-\x1f]/.test(sample))throw fail(400,'Ungültiger Vorschautext');await fonts.ensure(workspace);if(!font||font.length>200||/[\x00-\x1f]/.test(font))throw fail(400,'Ungültige Schrift');const dir=await fs.mkdtemp(path.join(BASE,'cache','font-'));let bytes;try{const f=path.join(dir,'sample.typ'),pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');await fs.writeFile(f,'#set page(width: 14cm, height: 3cm, margin: 0.4cm)\n#set text(font: '+JSON.stringify(font)+', size: 15pt)\n#text('+JSON.stringify(sample)+')');await run(path.join(BASE,'bin/typst'),['compile','--root',dir,...fonts.args(workspace),f,pdf],dir);await run('/usr/bin/pdftoppm',['-scale-to','800','-png','-singlefile',pdf,png.slice(0,-4)],dir);bytes=await readBinary(png);}finally{await fs.rm(dir,{recursive:true,force:true});}return sendBinary(res,bytes,'image/png');});
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
- if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT)).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{if(d.zip){const z=path.join(p,'.upload.zip');await fs.writeFile(z,decode(d.zip));try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}}else await atomic(path.join(p,'main.typ'),'#set page(paper: "a4", margin: 2cm)\n#set text(lang: "de", size: 11pt)\n\n= Neues Dokument\n');await saveMeta(p,{main:await mainFile(p)});await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
+ if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT)).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{if(d.zip){const z=path.join(p,'.upload.zip');await fs.writeFile(z,decode(d.zip));try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}}else await atomic(path.join(p,'main.typ'),'#import "stile.typ": *\n\n#set page(paper: "a4", margin: 2cm)\n#set text(lang: "de", size: 11pt)\n\n= Neues Dokument\n');await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
  const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
- if(action==='styles'&&m==='GET')return json(res,200,await readStyles(p));
+ if(action==='styles'&&m==='GET'){const a=await styleAvailability(p);if(!a.code||!a.config)await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
  if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});
  if(action==='media'&&m==='GET')return await locked(async()=>{const info=await mediaIndex(p);return json(res,200,{...info,workspaceBytes:await access.usage(workspace),workspaceLimit:access.workspace(workspace).limitMiB*1024**2,projectLimit:MAXPROJECT});});
@@ -345,14 +382,14 @@ const server=http.createServer(async(req,res)=>{try{
   return await locked(async()=>{const live=await project(ROOT,id);return json(res,200,await writeMedia(live,id,workspace,OUT,d,bytes));});
  }
 
- if(m==='GET'&&(!action||action==='tree'))return json(res,200,{id,main:await mainFile(p),files:await walk(p)});
+ if(m==='GET'&&(!action||action==='tree')){let styleWarning='';const a=await styleAvailability(p);if(!a.code||!a.config){try{await locked(()=>ensureStyles037(p,workspace,OUT,id));}catch(e){if(e.status===409)throw e;styleWarning='Stilbibliothek: '+e.message;}}return json(res,200,{id,main:await mainFile(p),files:await walk(p),styleWarning});}
  if(m==='GET'&&action==='file'){const f=await locate(p,u.searchParams.get('path'));if(u.searchParams.get('raw')==='1')return await binary(res,f,'application/octet-stream',path.basename(f));if(!/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f))throw fail(400,'Datei ist nicht als Text editierbar');const s=await fs.stat(f);if(s.size>2*1024*1024)throw fail(413,'Textdatei zu groß');return json(res,200,{source:await fs.readFile(f,'utf8')});}
  if(m==='GET'&&action==='pdf')return await binary(res,path.join(OUT,id,'document.pdf'),'application/pdf');
  if(m==='GET'&&action==='preview')return await locked(async()=>{const dir=path.join(OUT,id),pdf=path.join(dir,'document.pdf'),png=path.join(dir,'preview.png');await fs.access(pdf);if(!await exists(png)){const tmp=path.join(dir,'.preview-'+crypto.randomUUID()+'.png');try{await run('/usr/bin/pdftoppm',['-f','1','-l','1','-scale-to','1200','-png','-singlefile',pdf,tmp.slice(0,-4)]);await access.quota(workspace,0);await fs.rename(tmp,png);}finally{await fs.rm(tmp,{force:true});}}return await binary(res,png,'image/png');});
- if(m==='GET'&&action==='zip')return await locked(async()=>{await safeTree(p);const dest=path.join(BASE,'cache','zip-'+crypto.randomUUID()+'.zip');let bytes;try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);bytes=await readBinary(dest);}finally{await fs.rm(dest,{force:true});}return sendBinary(res,bytes,'application/zip',id+'.zip');});
+ if(m==='GET'&&action==='zip')return await locked(async()=>{await safeTree(p);await ensureStyles037(p,workspace,OUT,id);const dest=path.join(BASE,'cache','zip-'+crypto.randomUUID()+'.zip');let bytes;try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);bytes=await readBinary(dest);}finally{await fs.rm(dest,{force:true});}return sendBinary(res,bytes,'application/zip',id+'.zip');});
  if(m==='DELETE'&&!action)return await locked(async()=>{await fs.rm(p,{recursive:true});await invalidate(OUT,id);return json(res,200,{deleted:true});});
  if(m==='PUT'&&!action){const d=await body(req);return await locked(async()=>{const next=idCheck(d.id);if(await exists(path.join(ROOT,next)))throw fail(409,'Projekt existiert');await fs.rename(p,path.join(ROOT,next));await invalidate(OUT,id);await invalidate(OUT,next);return json(res,200,{id:next});});}
- if(action==='compile'&&m==='POST')return await locked(async()=>{await fonts.ensure(workspace);await safeTree(p);const main=await mainFile(p);if(!main)throw fail(400,'Keine Hauptdatei vorhanden');const mode=u.searchParams.get('mode')||'schueler';if(!['schueler','lehrkraft'].includes(mode))throw fail(400,'Ungültiger Ausgabemodus');const f=await locate(p,main),dir=path.join(OUT,id),dest=path.join(dir,'document.pdf'),tmp=path.join(dir,'.render.pdf');await fs.mkdir(dir,{recursive:true});const start=Date.now();try{const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Server-Speicherreserve unterschritten');const result=await run(path.join(BASE,'bin/typst'),['compile','--root',p,'--input','studio-mode='+mode,...fonts.args(workspace),f,tmp],p);if((await fs.stat(tmp)).size>MAXPROJECT)throw fail(413,'PDF zu groß');const oldSize=await fs.stat(dest).then(x=>x.size).catch(e=>{if(e.code==='ENOENT')return 0;throw e;});await access.quota(workspace,-oldSize,true);await fs.rename(tmp,dest);await fs.rm(path.join(dir,'preview.png'),{force:true});return json(res,200,{success:true,main,mode,duration_ms:Date.now()-start,warnings:result.stderr.trim(),pdf:`/api/projects/${id}/pdf`});}catch(e){await fs.rm(tmp,{force:true});return json(res,e.status||422,{success:false,error:(e.stderr||e.message).slice(0,100000)});}});
+ if(action==='compile'&&m==='POST')return await locked(async()=>{await fonts.ensure(workspace);await safeTree(p);await ensureStyles037(p,workspace,OUT,id);const main=await mainFile(p);if(!main)throw fail(400,'Keine Hauptdatei vorhanden');const mode=u.searchParams.get('mode')||'schueler';if(!['schueler','lehrkraft'].includes(mode))throw fail(400,'Ungültiger Ausgabemodus');const f=await locate(p,main),dir=path.join(OUT,id),dest=path.join(dir,'document.pdf'),tmp=path.join(dir,'.render.pdf');await fs.mkdir(dir,{recursive:true});const start=Date.now();try{const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Server-Speicherreserve unterschritten');const result=await run(path.join(BASE,'bin/typst'),['compile','--root',p,'--input','studio-mode='+mode,...fonts.args(workspace),f,tmp],p);if((await fs.stat(tmp)).size>MAXPROJECT)throw fail(413,'PDF zu groß');const oldSize=await fs.stat(dest).then(x=>x.size).catch(e=>{if(e.code==='ENOENT')return 0;throw e;});await access.quota(workspace,-oldSize,true);await fs.rename(tmp,dest);await fs.rm(path.join(dir,'preview.png'),{force:true});return json(res,200,{success:true,main,mode,duration_ms:Date.now()-start,warnings:result.stderr.trim(),pdf:`/api/projects/${id}/pdf`});}catch(e){await fs.rm(tmp,{force:true});return json(res,e.status||422,{success:false,error:(e.stderr||e.message).slice(0,100000)});}});
  if(!['POST','PUT','DELETE'].includes(m))throw fail(404,'Nicht gefunden');const d=await body(req);return await locked(async()=>{
  if(action==='file'&&(m==='POST'||m==='PUT')){const f=await locate(p,d.path,true),present=await exists(f);if(m==='POST'&&present)throw fail(409,'Datei existiert');if(present&&!(await fs.stat(f)).isFile())throw fail(400,'Keine Datei');const b=typeof d.source==='string'?Buffer.from(d.source):decode(d.base64);if(b.length>MAX||(/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f)&&b.length>2*1024*1024))throw fail(413,'Datei zu groß');const delta=b.length-(present?(await fs.stat(f)).size:0);await quota(p,delta);await access.quota(workspace,delta);await atomic(f,b);await invalidate(OUT,id);}
  else if(action==='folder'&&m==='POST'){await fs.mkdir(await locate(p,d.path,true),{mode:0o750});}
