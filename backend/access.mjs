@@ -32,5 +32,6 @@ export function accessManager(BASE, legacyToken, fail) {
  function updateKey(id,d){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');return edit(s=>{const k=s.keys.find(k=>k.id===id);if(!k)throw fail(404,'Schlüssel nicht gefunden');if('active'in d){if(typeof d.active!=='boolean')throw fail(400,'Ungültiger Status');k.active=d.active;}if('name'in d)k.name=label(d.name);if('expires'in d)k.expires=expiry(d.expires);return publicKey(k);});}
  function rotate(id){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');const token=crypto.randomBytes(32).toString('hex');return edit(s=>{const k=s.keys.find(k=>k.id===id);if(!k)throw fail(404,'Schlüssel nicht gefunden');k.hash=hash(token);k.lastUsed=null;return {key:publicKey(k),token};});}
  function deleteKey(id){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');return edit(s=>{const i=s.keys.findIndex(k=>k.id===id);if(i<0)throw fail(404,'Schlüssel nicht gefunden');s.keys.splice(i,1);return {deleted:true};});}
- return {authenticate,workspace,paths,quota,overview,createWorkspace,updateWorkspace,createKey,updateKey,rotate,deleteKey,usage};
+ function keysFor(id){workspace(id);return state.keys.filter(k=>k.workspace===id).map(publicKey);}
+ return {authenticate,workspace,paths,quota,overview,createWorkspace,updateWorkspace,createKey,updateKey,rotate,deleteKey,usage,keysFor};
 }

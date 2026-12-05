@@ -10,9 +10,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.5';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.6';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.5'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.6'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -187,14 +187,130 @@ async function stylePreview(p,workspace,s){
 }
 // END STYLES 035
 
+
+// BEGIN ACCOUNTS 036
+const accountFile=path.join(BASE,'access','accounts.json');
+const accountHash=s=>crypto.createHash('sha256').update(s).digest('hex');
+const accountSecret=()=>crypto.randomBytes(32).toString('hex');
+const emailNorm=s=>typeof s==='string'?s.trim().toLowerCase():'';
+function validEmail(s){return typeof s==='string'&&s.length<=254&&/^[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(s);}
+function passwordValid(s){return typeof s==='string'&&[...s].length>=8&&Buffer.byteLength(s)<=512&&[/\p{Lu}/u,/\p{Ll}/u,/\p{Nd}/u,/[^\p{L}\p{N}\s]/u].filter(r=>r.test(s)).length>=3;}
+const scryptAsync=promisify(crypto.scrypt);
+let hashBusy=false;
+async function passwordHash(s,salt=crypto.randomBytes(16).toString('hex')){
+ if(hashBusy)throw fail(429,'Bitte kurz erneut versuchen');
+ hashBusy=true;try{return salt+':'+(await scryptAsync(s,salt,64,{N:32768,r:8,p:1,maxmem:64*1024**2})).toString('hex');}finally{hashBusy=false;}
+}
+async function passwordMatch(s,stored){if(typeof s!=='string'||Buffer.byteLength(s)>512)return false;const target=stored||'0'.repeat(32)+':'+ '0'.repeat(128);const actual=await passwordHash(s,target.split(':')[0]);return crypto.timingSafeEqual(Buffer.from(actual),Buffer.from(target));}
+let accounts;
+try{accounts=JSON.parse(await fs.readFile(accountFile,'utf8'));if(accounts.version!==1||!Array.isArray(accounts.users)||!Array.isArray(accounts.sessions))throw Error('Ungültige Kontodatenbank');}
+catch(e){if(e.code!=='ENOENT')throw e;accounts={version:1,users:[],sessions:[],smtp:null};}
+let accountQueue=Promise.resolve();
+function editAccounts(fn){const next=accountQueue.then(async()=>{const copy=structuredClone(accounts);const result=await fn(copy);const tmp=accountFile+'.'+accountSecret()+'.tmp';try{await fs.writeFile(tmp,JSON.stringify(copy,null,2),{mode:0o600,flag:'wx'});await fs.rename(tmp,accountFile);accounts=copy;}finally{await fs.rm(tmp,{force:true});}return result;});accountQueue=next.catch(()=>{});return next;}
+const publicUser=({password,reset,...u})=>u;
+const findUser=id=>accounts.users.find(u=>u.id===id);
+const accountByWorkspace=id=>accounts.users.find(u=>u.workspace===id);
+const attempts=new Map();
+function limitAttempt(key,max=8,period=900000){const now=Date.now();if(attempts.size>2000)for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>4000)throw fail(429,'Zu viele Anfragen');let v=attempts.get(key);if(!v||v.until<=now)v={n:0,until:now+period};v.n++;attempts.set(key,v);if(v.n>max)throw fail(429,'Zu viele Versuche. Bitte später erneut versuchen.');}
+function sessionCookie(req){return (req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('typst_session='))?.slice(14)||'';}
+function sessionIdentity(req){const raw=sessionCookie(req);if(!/^[a-f0-9]{64}$/.test(raw))return null;const session=accounts.sessions.find(s=>s.hash===accountHash(raw)&&s.expires>Date.now());const user=session&&findUser(session.user);return user&&user.active&&user.password?{id:user.id,name:user.name,role:user.role,workspace:user.workspace,account:true}:null;}
+function secureRequest(req){return req.headers['x-forwarded-proto']==='https'||!!req.socket.encrypted;}
+function cookieHeader(req,value,age){const scope=req.headers['x-forwarded-prefix']==='/typst'?'/typst/':'/';return 'typst_session='+value+'; Path='+scope+'; HttpOnly; SameSite=Strict; Secure'+(age!==null?'; Max-Age='+age:'');}
+function requireBrowserOrigin(req){if(!secureRequest(req))throw fail(403,'HTTPS erforderlich');const origin=req.headers.origin;if(origin){let u;try{u=new URL(origin);}catch{throw fail(403,'Ungültiger Ursprung');}if(u.protocol!=='https:'||u.host!==req.headers.host)throw fail(403,'Fremder Ursprung');}else if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw fail(403,'Fremder Ursprung');}
+async function accountBody(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail(415,'JSON erforderlich');let n=0,parts=[];for await(const chunk of req){n+=chunk.length;if(n>32768)throw fail(413,'Anfrage zu groß');parts.push(chunk);}try{const d=JSON.parse(Buffer.concat(parts));if(!d||typeof d!=='object'||Array.isArray(d))throw Error();return d;}catch{throw fail(400,'Ungültiges JSON');}}
+function cleanSmtp(d,old){
+ const host=String(d.host||'').trim(),port=Number(d.port),mode=d.mode,from=emailNorm(d.from),reply=emailNorm(d.reply),baseUrl=String(d.baseUrl||'').trim().replace(/\/+$/,'');
+ let url;try{url=new URL(baseUrl);}catch{throw fail(400,'Öffentliche HTTPS-Adresse erforderlich');}
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/'||url.port)throw fail(400,'Eigenständige HTTPS-Domain ohne Unterpfad erforderlich');
+ if(!/^[a-z0-9.-]{1,253}$/i.test(host)||!Number.isInteger(port)||port<1||port>65535||!['tls','starttls'].includes(mode)||!validEmail(from)||reply&&!validEmail(reply))throw fail(400,'Ungültige SMTP-Konfiguration');
+ const safe=(s,max)=>{if(typeof s!=='string'||s.length>max||/[\r\n\x00]/.test(s))throw fail(400,'Ungültige SMTP-Angabe');return s;};
+ return {host,port,mode,from,reply,baseUrl,name:safe(d.name||'Typst Studio',100),user:safe(d.user||'',254),password:d.password?safe(d.password,1024):old?.password||''};
+}
+function smtpPublic(s){if(!s)return null;const {password,...rest}=s;return {...rest,hasPassword:!!password};}
+const SMTP_SCRIPT="import json,sys,smtplib,ssl\nfrom email.message import EmailMessage\nfrom email.utils import formataddr\nd=json.load(sys.stdin);s=d['smtp'];m=EmailMessage()\nm['From']=formataddr((s['name'],s['from']));m['To']=d['to'];m['Subject']=d['subject']\nif s['reply']:m['Reply-To']=s['reply']\nm.set_content(d['text'])\nctx=ssl.create_default_context()\nif s['mode']=='tls':\n c=smtplib.SMTP_SSL(s['host'],s['port'],timeout=15,context=ctx)\nelse:\n c=smtplib.SMTP(s['host'],s['port'],timeout=15);c.ehlo();c.starttls(context=ctx);c.ehlo()\nwith c:\n if s['user']:c.login(s['user'],s['password'])\n c.send_message(m)\n";
+let mailBusy=false;
+async function sendAccountMail(to,subject,text,smtp=accounts.smtp){
+ if(!smtp)throw fail(409,'SMTP zuerst konfigurieren');if(!validEmail(to))throw fail(400,'Ungültige E-Mail-Adresse');if(mailBusy)throw fail(429,'Mailversand beschäftigt');
+ mailBusy=true;try{await new Promise((resolve,reject)=>{
+  const child=spawn('/usr/bin/python3',['-c',SMTP_SCRIPT],{stdio:['pipe','ignore','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8'}});let done=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve();};const timer=setTimeout(()=>{child.kill('SIGKILL');finish(fail(502,'SMTP-Zeitlimit'));},25000);
+  child.on('error',()=>finish(fail(502,'SMTP-Versand fehlgeschlagen')));child.on('exit',code=>finish(code===0?null:fail(502,'SMTP-Versand fehlgeschlagen. Server, Zugangsdaten und TLS prüfen.')));child.stdin.on('error',()=>finish(fail(502,'SMTP-Versand fehlgeschlagen')));child.stdin.end(JSON.stringify({smtp,to,subject,text}));
+ });}finally{mailBusy=false;}
+}
+async function issueReset(user,invitation=false){
+ if(!accounts.smtp)throw fail(409,'SMTP zuerst konfigurieren');const raw=accountSecret();
+ await editAccounts(s=>{const u=s.users.find(x=>x.id===user.id);if(!u?.active)throw fail(404,'Konto nicht verfügbar');u.reset={hash:accountHash(raw),expires:Date.now()+(invitation?48:1)*3600000};});
+ const link=accounts.smtp.baseUrl+'/#reset='+raw;
+ await sendAccountMail(user.email,invitation?'Einladung zu Typst Studio':'Typst Studio – Kennwort zurücksetzen',(invitation?'Sie wurden zu Typst Studio eingeladen. Wählen Sie Ihr Kennwort.':'Für Ihr Konto wurde ein neues Kennwort angefordert.')+'\n\n'+link+'\n\nDer Link ist einmalig und '+(invitation?'48 Stunden':'60 Minuten')+' gültig. Falls Sie dies nicht angefordert haben, ignorieren Sie diese Nachricht.');
+}
+async function accountRoutes(req,res,r,m,identity){
+ if(!r.startsWith('/api/auth/')&&!r.startsWith('/api/admin/accounts')&&!r.startsWith('/api/admin/smtp')&&!r.startsWith('/api/account/'))return false;
+ const admin=identity?.role==='admin',browser=identity?.account;
+ if(m!=='GET')requireBrowserOrigin(req);
+ const reply=(status,data)=>{json(res,status,data);return true;};
+ if(r==='/api/auth/login'&&m==='POST'){
+  const d=await accountBody(req),email=emailNorm(d.email);limitAttempt('login:'+email);limitAttempt('login-global',60,60000);
+  const u=accounts.users.find(x=>x.email===email&&x.active);const ok=await passwordMatch(d.password,u?.password);if(!u||!u.password||!ok)throw fail(401,'E-Mail-Adresse oder Kennwort falsch');
+  if(req.headers['x-forwarded-prefix']==='/typst'&&u.role!=='admin')throw fail(403,'Benutzeranmeldung nur auf eigener HTTPS-Domain');
+  const raw=accountSecret(),age=d.remember?30*86400:12*3600;
+  await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);if(!live?.active||live.password!==u.password)throw fail(401,'Anmeldung erneut versuchen');live.lastLogin=new Date().toISOString();s.sessions=s.sessions.filter(x=>x.expires>Date.now()).slice(-199);s.sessions.push({hash:accountHash(raw),user:u.id,expires:Date.now()+age*1000});});
+  res.setHeader('Set-Cookie',cookieHeader(req,raw,d.remember?age:null));return reply(200,{ok:true});
+ }
+ if(r==='/api/auth/forgot'&&m==='POST'){
+  const d=await accountBody(req),email=emailNorm(d.email);limitAttempt('forgot:'+email,3,3600000);limitAttempt('forgot-global',20,3600000);
+  const u=accounts.users.find(x=>x.email===email&&x.active);if(u)try{await issueReset(u,!u.password);}catch{}return reply(200,{ok:true});
+ }
+ if(r==='/api/auth/reset'&&m==='POST'){
+  const d=await accountBody(req);limitAttempt('reset-global',40,60000);
+  if(!/^[a-f0-9]{64}$/.test(d.token||'')||!passwordValid(d.password))throw fail(400,'Ungültiger Link oder Kennwortanforderungen nicht erfüllt');
+  const digest=accountHash(d.token),u=accounts.users.find(x=>x.active&&x.reset?.hash===digest&&x.reset.expires>Date.now());if(!u)throw fail(400,'Link ungültig oder abgelaufen');
+  const password=await passwordHash(d.password);
+  await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);if(!live?.active||live.reset?.hash!==digest||live.reset.expires<=Date.now())throw fail(400,'Link ungültig oder abgelaufen');live.password=password;delete live.reset;s.sessions=s.sessions.filter(x=>x.user!==u.id);});
+  try{await sendAccountMail(u.email,'Typst Studio – Kennwort geändert','Das Kennwort Ihres Typst-Studio-Kontos wurde geändert.');}catch{}return reply(200,{ok:true});
+ }
+ if(r==='/api/auth/logout'&&m==='POST'){const digest=accountHash(sessionCookie(req));await editAccounts(s=>{s.sessions=s.sessions.filter(x=>x.hash!==digest);});res.setHeader('Set-Cookie',cookieHeader(req,'',0));return reply(200,{ok:true});}
+ if(!identity)throw fail(401,'Nicht autorisiert');
+ if(r==='/api/account/password'&&m==='POST'){
+  if(!browser)throw fail(403,'Bitte mit E-Mail anmelden');const d=await accountBody(req),u=findUser(identity.id);limitAttempt('change:'+u.id);if(!passwordValid(d.password)||!await passwordMatch(d.oldPassword,u.password))throw fail(400,'Altes Kennwort falsch oder neues Kennwort zu schwach');const password=await passwordHash(d.password);await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);if(!live.active||live.password!==u.password)throw fail(409,'Konto wurde verändert');live.password=password;delete live.reset;s.sessions=s.sessions.filter(x=>x.user!==u.id);});res.setHeader('Set-Cookie',cookieHeader(req,'',0));try{await sendAccountMail(u.email,'Typst Studio – Kennwort geändert','Ihr Kennwort wurde geändert.');}catch{}return reply(200,{ok:true});
+ }
+ if(r==='/api/account/keys'&&browser){
+  if(m==='GET')return reply(200,{keys:access.keysFor(identity.workspace)});
+  if(m==='POST'){const d=await accountBody(req);return reply(201,access.createKey({workspace:identity.workspace,name:d.name}));}
+  if(m==='DELETE'){const d=await accountBody(req);if(!access.keysFor(identity.workspace).some(k=>k.id===d.id))throw fail(404,'Schlüssel nicht gefunden');return reply(200,access.deleteKey(d.id));}
+ }
+ if(!admin)throw fail(403,'Nur Administrator');
+ if(r==='/api/admin/smtp'&&m==='GET')return reply(200,{smtp:smtpPublic(accounts.smtp)});
+ if(r==='/api/admin/smtp'&&m==='PUT'){const d=cleanSmtp(await accountBody(req),accounts.smtp);await editAccounts(s=>{s.smtp=d;});return reply(200,{smtp:smtpPublic(d)});}
+ if(r==='/api/admin/smtp/test'&&m==='POST'){const d=await accountBody(req);await sendAccountMail(emailNorm(d.to),'Typst Studio – SMTP-Test','Der SMTP-Versand funktioniert.');return reply(200,{ok:true});}
+ if(r==='/api/admin/accounts'&&m==='GET'){return reply(200,{users:await Promise.all(accounts.users.map(async u=>({...publicUser(u),hasPassword:!!u.password,usedBytes:await access.usage(u.workspace),limitMiB:access.workspace(u.workspace).limitMiB,projects:(await fs.readdir(access.paths(u.workspace).root,{withFileTypes:true})).filter(e=>e.isDirectory()).length})))});}
+ if(r==='/api/admin/accounts'&&m==='POST'){
+  const d=await accountBody(req),email=emailNorm(d.email),name=String(d.name||'').trim();if(!validEmail(email)||!name||name.length>100||/[\x00-\x1f]/.test(name))throw fail(400,'Name und E-Mail erforderlich');if(!accounts.smtp)throw fail(409,'SMTP zuerst konfigurieren');
+  const bootstrap=d.bootstrap===true;
+  const user=await editAccounts(async s=>{if(bootstrap&&(identity.id!=='bootstrap'||s.users.some(u=>u.role==='admin')))throw fail(403,'Administratorkonto bereits vorhanden');if(s.users.some(u=>u.email===email))throw fail(409,'E-Mail bereits vergeben');const workspace=bootstrap?'privat':(await access.createWorkspace({name,limitMiB:d.limitMiB??128})).id;const u={id:crypto.randomUUID(),email,name,workspace,role:bootstrap?'admin':'user',active:true,created:new Date().toISOString(),lastLogin:null};s.users.push(u);return u;});
+  let mailed=true;try{await issueReset(user,true);}catch{mailed=false;}return reply(201,{user:publicUser(user),mailed});
+ }
+ const match=r.match(/^\/api\/admin\/accounts\/([a-f0-9-]+)(?:\/(invite))?$/);
+ if(match){const u=findUser(match[1]);if(!u)throw fail(404,'Konto nicht gefunden');
+  if(match[2]==='invite'&&m==='POST'){await issueReset(u,!u.password);return reply(200,{ok:true});}
+  if(!match[2]&&m==='PATCH'){const d=await accountBody(req);if(u.role==='admin'&&d.active===false)throw fail(403,'Administratorkonto geschützt');if(d.limitMiB!==undefined)access.updateWorkspace(u.workspace,{limitMiB:d.limitMiB});await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);if(typeof d.active==='boolean'){live.active=d.active;if(!d.active){delete live.reset;s.sessions=s.sessions.filter(x=>x.user!==u.id);}}});return reply(200,{ok:true});}
+  if(!match[2]&&m==='DELETE'){const d=await accountBody(req);if(u.role==='admin'||d.confirm!==u.email)throw fail(400,'Bestätigung erforderlich; Administrator geschützt');await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);live.active=false;delete live.reset;s.sessions=s.sessions.filter(x=>x.user!==u.id);});return reply(200,{ok:true,retained:true});}
+ }
+ throw fail(404,'Nicht gefunden');
+}
+// END ACCOUNTS 036
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/'||r==='/studio.css'||r==='/studio.js'||r.startsWith('/monaco/'))){const file=await locate(FRONT,r==='/'?'index.html':decodeURIComponent(r.slice(1)));const st=await fs.stat(file);if(!st.isFile())throw fail(404,'Nicht gefunden');const b=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':r.startsWith('/monaco/')?'public, max-age=86400':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; img-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});return res.end(b);}
- const identity=access.authenticate(req);if(!identity)return json(res,401,{error:'Nicht autorisiert'});
+ const bearer=access.authenticate(req),identity=bearer||sessionIdentity(req);
+ if(identity&&accountByWorkspace(identity.workspace)?.active===false&&identity.id!=='bootstrap')throw fail(403,'Konto gesperrt');
+ if(identity?.account&&m!=='GET')requireBrowserOrigin(req);
+ if(identity&&req.headers['x-forwarded-prefix']==='/typst'&&identity.role!=='admin')throw fail(403,'Unterpfad vorerst nur für Hauptzugang');
+ if(await accountRoutes(req,res,r,m,identity))return;
+ if(!identity)return json(res,401,{error:'Nicht autorisiert'});
  const workspace=identity.workspace,{root:ROOT,out:OUT}=access.paths(workspace);
  // A shared HTTPS origin is for the main administrator only.
  if(req.headers['x-forwarded-prefix']==='/typst'&&identity.role!=='admin')throw fail(403,'Unterpfad vorerst nur für Hauptzugang');
- if(r==='/api/me'&&m==='GET')return json(res,200,{name:identity.name,role:identity.role,workspace:access.workspace(workspace),usedBytes:await access.usage(workspace)});
+ if(r==='/api/me'&&m==='GET')return json(res,200,{name:identity.name,role:identity.role,account:!!identity.account,workspace:access.workspace(workspace),usedBytes:await access.usage(workspace)});
  if(r.startsWith('/api/admin/')){
    if(identity.role!=='admin')throw fail(403,'Nur Administrator');
    if(r==='/api/admin/update/status'&&m==='GET')return json(res,200,await updates.status());

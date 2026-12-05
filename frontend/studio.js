@@ -1,14 +1,14 @@
 'use strict';
 const PREFIX=location.pathname.startsWith('/typst/')?'/typst':'';
-const $=id=>document.getElementById(id);let token='',project='',selected='',tree=[],main=null,tabs=new Map(),current='',editor=null,ready=false,active=false,timer=null,pdfUrl=null,fontNames=[],collapsed=new Set(),ignore=false,pending=false;
+const $=id=>document.getElementById(id);let token='',cookieLogin=false,project='',selected='',tree=[],main=null,tabs=new Map(),current='',editor=null,ready=false,active=false,timer=null,pdfUrl=null,fontNames=[],collapsed=new Set(),ignore=false,pending=false;
 const textFile=p=>/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(p),base=()=>'/api/projects/'+encodeURIComponent(project),dirty=()=>[...tabs.values()].some(t=>t.value!==t.saved);
 const setting=(k,v)=>{try{if(v===undefined)return localStorage.getItem('typst-'+k);localStorage.setItem('typst-'+k,v);}catch{}};
 function status(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 function diag(s=''){$('diagnostics').hidden=!s;$('diagnostics').open=!!s;$('messages').textContent=s;renderDiagnostics(s);}
-async function request(url,method='GET',data){const r=await fetch(PREFIX+url,{method,headers:{Authorization:'Bearer '+token,...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});if(!r.ok){let msg;try{msg=(await r.json()).error;}catch{}throw Object.assign(Error(r.status===401?'Nicht autorisiert (HTTP 401). Bitte neu anmelden.':(msg||'HTTP '+r.status)),{status:r.status});}return r;}
+async function request(url,method='GET',data){const r=await fetch(PREFIX+url,{method,headers:{...(cookieLogin||!token?{}:{Authorization:'Bearer '+token}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});if(!r.ok){let msg;try{msg=(await r.json()).error;}catch{}throw Object.assign(Error(r.status===401?'Nicht autorisiert (HTTP 401). Bitte neu anmelden.':(msg||'HTTP '+r.status)),{status:r.status});}return r;}
 async function api(...args){return (await request(...args)).json();}
 async function task(fn){if(active)return;let failed=false;active=true;clearTimeout(timer);controls();try{await fn();}catch(e){failed=true;pending=false;status(e.message,true);}finally{active=false;controls();if(!failed&&(pending||($('autoSave').checked&&dirty())))schedule();}}
-function controls(){$('adminOpen').disabled=active||!token;$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!token;for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||active;editor?.updateOptions({readOnly:active||!doc});controls026();}
+function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||active;editor?.updateOptions({readOnly:active||!doc});controls026();}
 function setPreview(blob){if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=blob?URL.createObjectURL(blob):null;$('pdfFrame').hidden=!pdfUrl;$('emptyPreview').hidden=!!pdfUrl;if(pdfUrl)$('pdfFrame').src=pdfUrl;else $('pdfFrame').removeAttribute('src');$('previewState').textContent=pdfUrl?'Aktuell':'Keine Vorschau';if(markdownFile(current))refreshMarkdown();controls();}
 function stale(){if(pdfUrl)$('previewState').textContent='Älterer Stand';}
 function schedule(){clearTimeout(timer);pending=$('auto').checked&&!!project&&!!main;if(active)return;if(pending)timer=setTimeout(()=>{pending=false;void task(compile);},1000);else if($('autoSave').checked&&project&&dirty())timer=setTimeout(()=>void task(saveAll),1600);}
@@ -34,16 +34,16 @@ function download(blob,name){const u=URL.createObjectURL(blob),a=document.create
 function base64(file){return new Promise((resolve,reject)=>{if(file.size>16*1024*1024)return reject(Error('Datei größer als 16 MiB'));const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});}
 $('loginForm').onsubmit=async e=>{
  e.preventDefault();if(active)return;active=true;const button=document.querySelector('#loginForm button');button.disabled=true;
- $('loginError').textContent='';token=$('token').value.trim();
+ $('loginError').textContent='';cookieLogin=false;token=$('token').value.trim();
  try{
    const r=await api('/api/status');identity=await api('/api/me');const list=await loadProjects();
-   $('connection').textContent=identity.workspace.name+' · '+identity.name+' · '+r.typst;$('adminOpen').hidden=identity.role!=='admin';$('fontScopeLabel').hidden=identity.role!=='admin';$('fontGlobal').checked=false;$('token').value='';$('login').hidden=true;$('studio').hidden=false;
+   $('connection').textContent=identity.workspace.name+' · '+identity.name+' · '+r.typst;$('adminOpen').hidden=identity.role!=='admin';$('accountOpen').hidden=!identity.account;$('fontScopeLabel').hidden=identity.role!=='admin';$('fontGlobal').checked=false;$('token').value='';$('login').hidden=true;$('studio').hidden=false;
    try{await switchProject(list[0]?.id||'');}catch(err){status('Projekt konnte nicht vollständig geöffnet werden: '+err.message,true);}
    editor?.layout();
  }catch(err){token='';identity=null;$('adminOpen').hidden=true;$('studio').hidden=true;$('login').hidden=false;$('connection').textContent='Nicht verbunden';$('loginError').textContent=err.message;}
  finally{active=false;button.disabled=false;controls();}
 };
-$('logout').onclick=()=>void task(async()=>{if(!await leave())return;pending=false;closeAll();setPreview(null);project='';tree=[];main=null;token='';identity=null;chosenFont='';fontNames=[];fontEntries=[];filterFonts();$('fontFiles').replaceChildren();const sample=$('fontSample');if(sample.src.startsWith('blob:'))URL.revokeObjectURL(sample.src);sample.removeAttribute('src');sample.hidden=true;updateCandidate=null;$('updateInstall').disabled=true;$('adminOpen').hidden=true;clearSecret();$('workspaceRows').replaceChildren();$('keyRows').replaceChildren();$('keyWorkspace').replaceChildren();$('adminError').textContent='';diag();$('studio').hidden=true;$('login').hidden=false;$('connection').textContent='Nicht verbunden';});
+$('logout').onclick=()=>void task(async()=>{if(!await leave())return;if(cookieLogin)await api('/api/auth/logout','POST',{});cookieLogin=false;$('accountOpen').hidden=true;pending=false;closeAll();setPreview(null);project='';tree=[];main=null;token='';identity=null;chosenFont='';fontNames=[];fontEntries=[];filterFonts();$('fontFiles').replaceChildren();const sample=$('fontSample');if(sample.src.startsWith('blob:'))URL.revokeObjectURL(sample.src);sample.removeAttribute('src');sample.hidden=true;updateCandidate=null;$('updateInstall').disabled=true;$('adminOpen').hidden=true;clearSecret();$('workspaceRows').replaceChildren();$('keyRows').replaceChildren();$('keyWorkspace').replaceChildren();$('adminError').textContent='';diag();$('studio').hidden=true;$('login').hidden=false;$('connection').textContent='Nicht verbunden';});
 $('projects').onchange=()=>void task(()=>switchProject($('projects').value));$('refresh').onclick=()=>void task(async()=>{await loadProjects();await refresh();});
 $('newProject').onclick=()=>void task(async()=>{const id=ask('Projektname (A–Z, Zahlen, - und _)','projekt-'+Date.now());if(!id||!await leave())return;await api('/api/projects','POST',{id});closeAll();await loadProjects();await switchProject(id);status('Projekt '+id+' angelegt und geöffnet');});
 $('renameProject').onclick=()=>void task(async()=>{const id=ask('Neuer Projektname',project);if(!id||id===project)return;await saveAll();await api(base(),'PUT',{id});closeAll();project='';await loadProjects();await switchProject(id);});
@@ -148,7 +148,7 @@ function typstRelative(from,to){const a=from.split('/').slice(0,-1),b=to.split('
 let typstFontRequest=null;
 async function typstAvailableFonts(){
  if(fontNames.length)return fontNames;
- if(!token||active)return [];
+ if(!(token||cookieLogin)||active)return [];
  const key=token;
  if(typstFontRequest?.key===key)return typstFontRequest.promise;
  const promise=api('/api/fonts').then(r=>{if(token!==key)return [];fontNames=Array.isArray(r.fonts)?r.fonts.filter(x=>typeof x==='string'&&x.length>0):[];filterFonts();return fontNames;}).catch(()=>[]).finally(()=>{if(typstFontRequest?.promise===promise)typstFontRequest=null;});
@@ -160,7 +160,7 @@ function installTypstIntelliSense(m){
  m.languages.registerCompletionItemProvider('typst',{
   triggerCharacters:['#','.', '(',',',':','"','/',' '],
   async provideCompletionItems(model,pos,ctx,cancel){
-   if(!token||active)return {suggestions:[]};
+   if(!(token||cookieLogin)||active)return {suggestions:[]};
    const account=token,pid=project,version=model.getVersionId(),offset=model.getOffsetAt(pos),source=model.getValue(),before=source.slice(0,offset),line=before.slice(before.lastIndexOf('\n')+1),after=source.slice(offset),{frame,quote,ignored}=typstScan(before);
    if(ignored)return {suggestions:[]};
    const items=[],word=line.match(/[\w.-]*$/)?.[0]||'',tail=after.match(/^[\w.-]*/)?.[0]||'';
@@ -440,7 +440,7 @@ function initEditor026(){
 function controls026(){
  const typ=current.endsWith('.typ')&&!active,md=markdownFile(current)&&!active;
  for(const e of $('formatBar').querySelectorAll('button[data-format],select'))e.disabled=!(typ||md)||md&&e.dataset.format&&!['strong','emph','list','enum','linebreak','link','image','table','undo','redo'].includes(e.dataset.format)||(!editor&&['undo','redo'].includes(e.dataset.format));
- $('layoutOpen').disabled=active||!main;$('formatCode').disabled=!typ;$('findFile').disabled=active||!editor||!current;$('projectSearchOpen').disabled=active||!project;$('referenceOpen').disabled=active||!token;
+ $('layoutOpen').disabled=active||!main;$('formatCode').disabled=!typ;$('findFile').disabled=active||!editor||!current;$('projectSearchOpen').disabled=active||!project;$('referenceOpen').disabled=active||!(token||cookieLogin);
 }
 // END EDITOR 026
 
@@ -711,7 +711,41 @@ function initStyles035(){
 }
 // END STYLE UI 035
 
-initEditor026();initMedia030();initStyles035();
+
+// BEGIN ACCOUNT UI 036
+let resetToken='';
+function passwordRules036(s){return [...s].length>=8&&new TextEncoder().encode(s).length<=512&&[/\p{Lu}/u,/\p{Ll}/u,/\p{Nd}/u,/[^\p{L}\p{N}\s]/u].filter(r=>r.test(s)).length>=3;}
+async function enterAccount036(){
+ cookieLogin=true;token='';
+ try{const r=await api('/api/status');identity=await api('/api/me');if(!identity.account)throw Error('Keine Sitzung');const list=await loadProjects();$('connection').textContent=identity.workspace.name+' · '+identity.name+' · '+r.typst;$('adminOpen').hidden=identity.role!=='admin';$('accountOpen').hidden=false;$('fontScopeLabel').hidden=identity.role!=='admin';$('login').hidden=true;$('studio').hidden=false;await switchProject(list[0]?.id||'');editor?.layout();}
+ catch(e){cookieLogin=false;identity=null;$('login').hidden=false;$('studio').hidden=true;throw e;}finally{controls();}
+}
+const smtpFields={baseUrl:'smtpBaseUrl',host:'smtpHost',port:'smtpPort',mode:'smtpMode',user:'smtpUser',password:'smtpPassword',name:'smtpName',from:'smtpFrom',reply:'smtpReply'};
+async function loadAccounts036(){
+ const {users}=await api('/api/admin/accounts'),{smtp}=await api('/api/admin/smtp');const rows=$('accountRows');rows.replaceChildren();
+ for(const u of users){const row=document.createElement('div');row.className='account-row';const info=document.createElement('span');info.textContent=u.name+' · '+u.email+' · '+(u.active?(u.hasPassword?'Aktiv':'Eingeladen'):'Gesperrt')+' · '+u.projects+' Projekte · '+bytesLabel(u.usedBytes)+' / '+u.limitMiB+' MiB · Letzte Anmeldung: '+(u.lastLogin?new Date(u.lastLogin).toLocaleString('de-DE'):'–');row.append(info);
+ row.append(adminButton('Einladung / Reset',async()=>{await api('/api/admin/accounts/'+u.id+'/invite','POST',{});$('accountAdminStatus').textContent='E-Mail gesendet';}),adminButton('Limit',async()=>{const n=prompt('Speicherlimit (MiB)',u.limitMiB);if(n!==null){await api('/api/admin/accounts/'+u.id,'PATCH',{limitMiB:Number(n)});await loadAccounts036();}}));
+ if(u.role!=='admin')row.append(adminButton(u.active?'Sperren':'Entsperren',async()=>{await api('/api/admin/accounts/'+u.id,'PATCH',{active:!u.active});await loadAccounts036();}),adminButton('Stilllegen',async()=>{if(prompt('Konto stilllegen, Projektdaten bleiben zur Sicherung erhalten. E-Mail zur Bestätigung eingeben:')===u.email){await api('/api/admin/accounts/'+u.id,'DELETE',{confirm:u.email});await loadAccounts036();}}));rows.append(row);}
+ $('accountBootstrap').disabled=users.some(u=>u.role==='admin')||!!identity?.account;if($('accountBootstrap').disabled)$('accountBootstrap').checked=false;
+ if(smtp)for(const [k,id] of Object.entries(smtpFields))$(id).value=k==='password'?'':smtp[k]??'';
+}
+async function loadOwnKeys(){const {keys}=await api('/api/account/keys');const rows=$('ownKeys');rows.replaceChildren();for(const k of keys){const row=document.createElement('div');row.textContent=k.name+' · '+(k.active?'Aktiv':'Gesperrt');row.append(styleButton('Widerrufen',()=>void task(async()=>{if(confirm('Schlüssel widerrufen?')){await api('/api/account/keys','DELETE',{id:k.id});await loadOwnKeys();}})));rows.append(row);}}
+function initAccounts036(){
+ $('accountLogin').onsubmit=e=>{e.preventDefault();if(active)return;void task(async()=>{try{await api('/api/auth/login','POST',{email:$('loginEmail').value,password:$('loginPassword').value,remember:$('rememberLogin').checked});$('loginPassword').value='';await enterAccount036();$('loginError').textContent='';}catch(err){$('loginError').textContent=err.message;}});};
+ $('forgotOpen').onclick=()=>{const email=prompt('E-Mail-Adresse',$('loginEmail').value);if(email)void task(async()=>{try{await api('/api/auth/forgot','POST',{email});$('loginError').textContent='Falls das Konto existiert, wurde ein Link angefordert.';}catch(e){$('loginError').textContent=e.message;}});};
+ $('resetForm').onsubmit=e=>{e.preventDefault();void task(async()=>{const p=$('resetPassword').value;if(!passwordRules036(p)||p!==$('resetConfirm').value){$('loginError').textContent='Kennwortanforderungen oder Wiederholung nicht erfüllt.';return;}try{await api('/api/auth/reset','POST',{token:resetToken,password:p});resetToken='';$('resetPassword').value=$('resetConfirm').value='';$('resetForm').hidden=true;$('accountLogin').hidden=false;$('loginError').textContent='Kennwort gespeichert. Jetzt anmelden.';}catch(e){$('loginError').textContent=e.message;}});};
+ $('resetPassword').oninput=()=>{$('passwordRules').textContent=passwordRules036($('resetPassword').value)?'Kennwort erfüllt die Anforderungen.':'Mindestens 8 Zeichen und 3 von 4 Zeichengruppen.';};
+ $('accountCreate').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const r=await api('/api/admin/accounts','POST',{name:$('accountName').value,email:$('accountEmail').value,limitMiB:Number($('accountLimit').value),bootstrap:$('accountBootstrap').checked});await loadAccounts036();await loadAdmin();$('accountAdminStatus').textContent=r.mailed?'Einladung gesendet':'Konto erstellt, Mailversand fehlgeschlagen. Einladung erneut senden.';});};
+ $('smtpForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const d={};for(const [k,id] of Object.entries(smtpFields))d[k]=k==='port'?Number($(id).value):$(id).value;await api('/api/admin/smtp','PUT',d);$('smtpPassword').value='';$('accountAdminStatus').textContent='SMTP gespeichert';});};
+ $('smtpTest').onclick=()=>void adminTask(async()=>{const to=prompt('Empfänger der Testmail',$('smtpFrom').value);if(to){await api('/api/admin/smtp/test','POST',{to});$('accountAdminStatus').textContent='Testmail gesendet';}});
+ $('accountOpen').onclick=()=>void task(async()=>{$('ownKeySecret').textContent='';await loadOwnKeys();$('accountDialog').showModal();});$('accountClose').onclick=()=>$('accountDialog').close();$('accountDialog').addEventListener('close',()=>{$('ownKeySecret').textContent='';$('oldPassword').value=$('newPassword').value='';});
+ $('ownKeyCreate').onclick=()=>void task(async()=>{const name=prompt('Bezeichnung','OpenClaw');if(name){const r=await api('/api/account/keys','POST',{name});$('ownKeySecret').textContent='Nur jetzt sichtbar: '+r.token;await loadOwnKeys();}});
+ $('changePassword').onsubmit=e=>{e.preventDefault();void task(async()=>{const p=$('newPassword').value;if(!passwordRules036(p)){ $('accountStatus').textContent='Kennwortanforderungen nicht erfüllt';return;}try{await api('/api/account/password','POST',{oldPassword:$('oldPassword').value,password:p});location.reload();}catch(e){$('accountStatus').textContent=e.message;}});};
+ const match=location.hash.match(/^#reset=([a-f0-9]{64})$/);if(match){resetToken=match[1];history.replaceState(null,'',location.pathname);$('accountLogin').hidden=true;$('resetForm').hidden=false;}else if(location.protocol==='https:'){void task(async()=>{try{await enterAccount036();}catch{}});}
+}
+// END ACCOUNT UI 036
+
+initEditor026();initMedia030();initStyles035();initAccounts036();
 if(window.require){window.require.config({paths:{vs:PREFIX+'/monaco/vs'}});window.require(['vs/editor/editor.main'],()=>{monaco.languages.register({id:'typst'});installTypstIntelliSense(monaco);installEditorNavigation(monaco);installMarkdownCompletion(monaco);monaco.languages.setMonarchTokensProvider('typst',{tokenizer:{root:[[/\/\/.*$/,'comment'],[/\/\*/,'comment','@comment'],[/^\s*=+\s.*$/,'keyword'],[/"(?:[^"\\]|\\.)*"/,'string'],[/#[a-zA-Z_][\w-]*/,'keyword'],[/\b(?:let|set|show|import|include|if|else|for|in|return|true|false|none|auto)\b/,'keyword'],[/\b\d+(?:\.\d+)?(?:pt|cm|mm|em|%|fr)?/,'number'],[/[{}()[\]]/,'delimiter'],[/\$[^$]*\$/,'string'],[/\*[^*]+\*/,'strong']],comment:[[/[^/*]+/,'comment'],[/\*\//,'comment','@pop'],[/[/*]/,'comment']]}});monaco.languages.setLanguageConfiguration('typst',{wordPattern:/[A-Za-z_][\w-]*/g,comments:{lineComment:'//',blockComment:['/*','*/']},brackets:[['{','}'],['[',']'],['(',')']],autoClosingPairs:[{open:'(',close:')'},{open:'[',close:']'},{open:'{',close:'}'},{open:'"',close:'"'}],indentationRules:{increaseIndentPattern:/[\[{(]\s*$/,decreaseIndentPattern:/^\s*[\]})]/}});$('editorHost').hidden=false;$('fallback').hidden=true;editor=monaco.editor.create($('editorHost'),{automaticLayout:true,theme:document.documentElement.dataset.theme==='dark'?'vs-dark':'vs',model:null,minimap:{enabled:false},fontSize:14,tabSize:2,insertSpaces:true,wordWrap:'on',scrollBeyondLastLine:false,quickSuggestions:{other:'on',comments:'off',strings:'on'},suggestOnTriggerCharacters:true,tabCompletion:'on',snippetSuggestions:'inline',acceptSuggestionOnEnter:'on',wordBasedSuggestions:'off'});editor.onDidChangeCursorPosition(position);editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.KeyS,()=>void task(saveAll));editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Enter,()=>void task(compile));ready=true;applyEditorSettings();showEditor();},()=>status('Monaco nicht geladen; einfacher Editor aktiv',true));}controls();
 
 let identity=null;
@@ -727,7 +761,7 @@ async function loadAdmin(){const d=await api('/api/admin/access'),ws=$('workspac
  if([...select.options].some(o=>o.value===prev))select.value=prev;
  for(const k of d.keys){const row=document.createElement('tr');adminCell(row,k.name+(k.role==='admin'?' (Admin)':''));adminCell(row,d.workspaces.find(w=>w.id===k.workspace)?.name||k.workspace);const expired=k.expires&&Date.parse(k.expires)<=Date.now();adminCell(row,!k.active?'Deaktiviert':expired?'Abgelaufen':'Aktiv');adminCell(row,k.expires?new Date(k.expires).toLocaleString('de-DE'):'—');adminCell(row,k.lastUsed?new Date(k.lastUsed).toLocaleString('de-DE'):'—');const a=adminCell(row,'');if(k.protected)a.textContent='Geschützt';else{const u='/api/admin/keys/'+k.id;a.append(adminButton(k.active?'Sperren':'Aktivieren',async()=>{await api(u,'PATCH',{active:!k.active});await loadAdmin();}),adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',k.name);if(name===null)return;const expires=expiryInput(k.expires);if(expires===undefined)return;await api(u,'PATCH',{name,expires});await loadAdmin();}),adminButton('Erneuern',async()=>{if(!confirm('Der alte Schlüssel wird sofort ungültig. Fortfahren?'))return;showSecret(await api(u+'/rotate','POST'));await loadAdmin();}),adminButton('Löschen',async()=>{if(!confirm('Zugang löschen? Projekte bleiben erhalten.'))return;await api(u,'DELETE');await loadAdmin();}));}ks.append(row);}
 }
-$('adminOpen').onclick=()=>void task(async()=>{clearSecret();$('adminError').textContent='';await loadAdmin();updateCandidate=null;$('updateInstall').disabled=true;$('adminDialog').showModal();try{await updateStatus();}catch(e){$('updateInfo').textContent=e.message;}});
+$('adminOpen').onclick=()=>void task(async()=>{clearSecret();$('adminError').textContent='';await loadAdmin();await loadAccounts036();updateCandidate=null;$('updateInstall').disabled=true;$('adminDialog').showModal();try{await updateStatus();}catch(e){$('updateInfo').textContent=e.message;}});
 $('adminClose').onclick=()=>{$('adminDialog').close();};$('adminDialog').addEventListener('close',clearSecret);
 $('workspaceForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{await api('/api/admin/workspaces','POST',{name:$('workspaceName').value,limitMiB:Number($('workspaceLimit').value)});$('workspaceName').value='';await loadAdmin();});};
 $('keyForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const value=$('keyExpiry').value;const expires=value?new Date(value).toISOString():null;showSecret(await api('/api/admin/keys','POST',{name:$('keyName').value,workspace:$('keyWorkspace').value,expires}));$('keyName').value='';$('keyExpiry').value='';await loadAdmin();});};
