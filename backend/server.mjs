@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.6.1';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.7';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.6.1'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.7'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -334,6 +334,24 @@ async function accountRoutes(req,res,r,m,identity){
 }
 // END ACCOUNTS 036
 
+
+// BEGIN PDF INSPECTOR 037
+async function pdfRevision(file){const st=await fs.stat(file);if(!st.isFile())throw fail(404,'PDF fehlt');return st.size+'-'+Math.round(st.mtimeMs)+'-'+st.ino;}
+async function pdfPageCount(file){const {stdout}=await run('/usr/bin/pdfinfo',[file]);const m=stdout.match(/^Pages:\s+(\d+)/m);if(!m)throw fail(422,'PDF-Seitenzahl nicht ermittelbar');return Number(m[1]);}
+async function pdfInspectPage(file,page,revision){
+ if(!Number.isInteger(page)||page<1||page>10000)throw fail(400,'Ungültige Seitenzahl');
+ if(await pdfRevision(file)!==revision)throw fail(409,'PDF wurde inzwischen neu kompiliert');
+ const dir=await fs.mkdtemp(path.join(BASE,'cache','pdf-inspect-'));
+ try{
+  const png=path.join(dir,'page.png'),args=['-f',String(page),'-l',String(page)];
+  const {stdout:xml}=await run('/usr/bin/pdftohtml',[...args,'-xml','-stdout','-i','-hidden','-nomerge','-zoom','1','-enc','UTF-8',file]);
+  await run('/usr/bin/pdftoppm',[...args,'-scale-to','1600','-png','-singlefile',file,png.slice(0,-4)]);
+  const st=await fs.stat(png);if(st.size>8*1024*1024)throw fail(413,'Vorschauseite zu groß');
+  return {page,revision,xml,png:(await fs.readFile(png)).toString('base64')};
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+// END PDF INSPECTOR 037
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/'||r==='/studio.css'||r==='/studio.js'||r.startsWith('/monaco/'))){const file=await locate(FRONT,r==='/'?'index.html':decodeURIComponent(r.slice(1)));const st=await fs.stat(file);if(!st.isFile())throw fail(404,'Nicht gefunden');const b=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':r.startsWith('/monaco/')?'public, max-age=86400':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; img-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});return res.end(b);}
@@ -368,7 +386,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
  if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT)).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{if(d.zip){const z=path.join(p,'.upload.zip');await fs.writeFile(z,decode(d.zip));try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}}else await atomic(path.join(p,'main.typ'),'#import "stile.typ": *\n\n#set page(paper: "a4", margin: 2cm)\n#set text(lang: "de", size: 11pt)\n\n= Neues Dokument\n');await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
- const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview))?$/);
+ const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
  if(action==='styles'&&m==='GET'){const a=await styleAvailability(p);if(!a.code||!a.config)await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
@@ -384,6 +402,8 @@ const server=http.createServer(async(req,res)=>{try{
 
  if(m==='GET'&&(!action||action==='tree')){let styleWarning='';const a=await styleAvailability(p);if(!a.code||!a.config){try{await locked(()=>ensureStyles037(p,workspace,OUT,id));}catch(e){if(e.status===409)throw e;styleWarning='Stilbibliothek: '+e.message;}}return json(res,200,{id,main:await mainFile(p),files:await walk(p),styleWarning});}
  if(m==='GET'&&action==='file'){const f=await locate(p,u.searchParams.get('path'));if(u.searchParams.get('raw')==='1')return await binary(res,f,'application/octet-stream',path.basename(f));if(!/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f))throw fail(400,'Datei ist nicht als Text editierbar');const s=await fs.stat(f);if(s.size>2*1024*1024)throw fail(413,'Textdatei zu groß');return json(res,200,{source:await fs.readFile(f,'utf8')});}
+ if(m==='GET'&&action==='pdf-info')return await locked(async()=>{const file=path.join(OUT,id,'document.pdf');const revision=await pdfRevision(file);return json(res,200,{revision,pages:await pdfPageCount(file)});});
+ if(m==='GET'&&action==='pdf-page')return await locked(async()=>json(res,200,await pdfInspectPage(path.join(OUT,id,'document.pdf'),Number(u.searchParams.get('page')),u.searchParams.get('revision'))));
  if(m==='GET'&&action==='pdf')return await binary(res,path.join(OUT,id,'document.pdf'),'application/pdf');
  if(m==='GET'&&action==='preview')return await locked(async()=>{const dir=path.join(OUT,id),pdf=path.join(dir,'document.pdf'),png=path.join(dir,'preview.png');await fs.access(pdf);if(!await exists(png)){const tmp=path.join(dir,'.preview-'+crypto.randomUUID()+'.png');try{await run('/usr/bin/pdftoppm',['-f','1','-l','1','-scale-to','1200','-png','-singlefile',pdf,tmp.slice(0,-4)]);await access.quota(workspace,0);await fs.rename(tmp,png);}finally{await fs.rm(tmp,{force:true});}}return await binary(res,png,'image/png');});
  if(m==='GET'&&action==='zip')return await locked(async()=>{await safeTree(p);await ensureStyles037(p,workspace,OUT,id);const dest=path.join(BASE,'cache','zip-'+crypto.randomUUID()+'.zip');let bytes;try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);bytes=await readBinary(dest);}finally{await fs.rm(dest,{force:true});}return sendBinary(res,bytes,'application/zip',id+'.zip');});

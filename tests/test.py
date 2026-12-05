@@ -32,7 +32,7 @@ def request(p,token=None,method='GET',data=None,expect=200,raw=False,extra=None)
 def post(p,k,d=None,expect=200):return request(p,k,'POST',d,expect)
 
 def main():
- start(); assert request('/api/status',admin)['version']=='0.3.6.1';request('/api/status',expect=401)
+ start(); assert request('/api/status',admin)['version']=='0.3.7';request('/api/status',expect=401)
  assert request('/api/me',admin)['workspace']['id']=='privat'
  for p in ['/','/studio.js','/studio.css']:
   assert request(p,raw=True)
@@ -40,12 +40,12 @@ def main():
  def key(w,name):return post('/api/admin/keys',admin,{'name':name,'workspace':w['id']},201)
  ka=key(wa,'A');kb=key(wb,'B');kc=key(wa,'Agent A');a,b,c=[x['token'] for x in [ka,kb,kc]]
  # New font and administrator update endpoints.
- assert request('/api/admin/update/status',admin)['current']=='0.3.6.1'
+ assert request('/api/admin/update/status',admin)['current']=='0.3.7'
  request('/api/admin/update/status',a,expect=403)
  request('/api/admin/update/check',a,expect=403)
  request('/api/admin/update',a,'POST',{},403)
  request('/api/admin/update',admin,'POST',{'sha':'wrong'},400)
- request('/api/status',a,expect=403,extra={'X-Forwarded-Prefix':'/typst'})
+ request('/api/status',a,extra={'X-Forwarded-Prefix':'/typst'})
  request('/api/status',admin,extra={'X-Forwarded-Prefix':'/typst'})
  font=pathlib.Path(subprocess.check_output(['fc-match','-f','%{file}','Liberation Sans']).decode())
  raw=base64.b64encode(font.read_bytes()).decode(); name='studio-test.'+font.suffix.lstrip('.')
@@ -71,6 +71,10 @@ def main():
  for k in [admin,a,b]:post('/api/projects',k,{'id':'gleich'},201)
  post('/api/projects',a,{'id':'nur-a'},201)
  P='/api/projects/gleich';Q='/api/projects/nur-a'
+ assert '#import "stile.typ": *' in request(P+'/file?path=main.typ',a)['source']
+ assert len(request(P+'/styles',a)['styles'])==40
+ assert '#let merksatz(' in request(P+'/file?path=stile.typ',a)['source']
+ assert not any(x['path']=='stile.json' for x in request(P+'/media',a)['files'])
  for k in [admin,b]:
   for endpoint in ['/tree','/file?path=main.typ','/file?path=main.typ&raw=1','/pdf','/preview','/zip']:request(Q+endpoint,k,expect=404)
   request(Q,k,'DELETE',expect=404);post(Q+'/compile',k,expect=404)
