@@ -883,7 +883,7 @@ function variableRead040(){
  for(const {k,value,v:val} of designUI040.extra.values()){const key=k.value.trim();if(!key||!(/^[a-z][a-z0-9_-]{0,39}$/.test(key))||Object.hasOwn(v,key)||['constructor','prototype','__proto__'].includes(key))throw Error('Ungültiger oder doppelter Variablenname: '+key);v[key]=val.value;}return v;
 }
 function designChoose040(ref){
- const item=designUI040.catalog.designs.find(d=>d.id===ref);if(!item)throw Error('Design nicht gefunden');designUI040.ref=ref;designUI040.design=clone040(item.design);$('designChoice040').value=ref;designRenderFields040();renderDesignChoices040();$('designUpdateSaved040').hidden=!canEditLibrary040(item);designPreviewStale040();
+ const item=designUI040.catalog.designs.find(d=>d.id===ref);if(!item)throw Error('Design nicht gefunden');designUI040.ref=ref;designUI040.design=clone040(item.design);$('designChoice040').value=ref;designRenderFields040();renderDesignChoices040();$('designUpdateSaved040').hidden=!canEditLibrary040(item);designPreviewStale040();scheduleDesignPreview040();
 }
 function renderDesignChoices040(){
  const host=$('designChoices040');host.replaceChildren();for(const item of designUI040.catalog.designs.filter(x=>x.scope==='builtin')){
@@ -894,8 +894,10 @@ function renderDesignChoices040(){
 function canEditLibrary040(item){return !!item&&(item.scope==='personal'||item.scope==='global'&&identity?.role==='admin');}
 function libraryScopeUI040(){return identity?.role==='admin'&&$('libraryGlobal040').checked?'global':'personal';}
 function designButton040(text,fn){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=()=>void designTask040(fn);return b;}
+let designPreviewTimer040=null;
+function scheduleDesignPreview040(){clearTimeout(designPreviewTimer040);designPreviewTimer040=setTimeout(()=>{if($('designDialog040').open&&designUI040.mode!=='library'&&!active&&!designUI040.loading)void designTask040(()=>previewUI040(false));},850);}
 function designPreviewStale040(){if(designUI040.preview)$('designPreviewStatus040').textContent='Vorschau ggf. veraltet – erneut kompilieren.';}
-function designClearPreview040(){designUI040.epoch++;if(designUI040.preview)URL.revokeObjectURL(designUI040.preview);designUI040.preview=null;$('designPreviewImage040').hidden=true;$('designPreviewImage040').removeAttribute('src');$('designPreviewStatus040').textContent='';}
+function designClearPreview040(){clearTimeout(designPreviewTimer040);designUI040.epoch++;if(designUI040.preview)URL.revokeObjectURL(designUI040.preview);designUI040.preview=null;$('designPreviewImage040').hidden=true;$('designPreviewImage040').removeAttribute('src');$('designPreviewStatus040').textContent='';}
 async function designTask040(fn){if(designUI040.loading||active)return;designUI040.loading=true;designStatus040('');try{await task(async()=>{try{await fn();}catch(e){designStatus040(e.message,true);}});}finally{designUI040.loading=false;}}
 function fillCatalog040(){
  const c=designUI040.catalog;for(const [id,list] of [['templateChoice040',c.templates],['designChoice040',c.designs]]){const sel=$(id),prev=sel.value;sel.replaceChildren();for(const scope of ['builtin','personal','global']){const group=document.createElement('optgroup');group.label=scopeName040(scope);for(const item of list.filter(x=>x.scope===scope))group.append(new Option(item.name,item.id));if(group.children.length)sel.append(group);}if(list.some(x=>x.id===prev))sel.value=prev;}
@@ -907,7 +909,7 @@ function setTemplate040(ref,updateVars=true){
  if(updateVars&&item.scope==='builtin'&&designUI040.mode==='new'){
   const vars=variableRead040();vars.namensfeld=['worksheet','exam'].includes(ref);vars.deckblatt=['book','report'].includes(ref);vars.inhaltsverzeichnis=vars.deckblatt;variableRender040(vars);
  }
- updateSnapshot040();designPreviewStale040();
+ updateSnapshot040();designPreviewStale040();scheduleDesignPreview040();
 }
 function updateSnapshot040(){const snapshot=designUI040.mode==='new'&&templateItem040()?.scope!=='builtin';const useCopy=snapshot&&!$('snapshotOverride040').checked;$('designFieldsWrap040').hidden=useCopy;$('designPreviewCaption040').textContent=useCopy?'Originalvorlage – erste Seite, echt kompiliert.':'Echte Typst-Mustervorschau oder erste Dokumentseite.';}
 async function showDesignMode040(mode,opts={}){
@@ -929,7 +931,7 @@ async function showDesignMode040(mode,opts={}){
   if(mode==='new'){$('projectName040').value='projekt-'+Date.now();vars.titel='Neues Dokument';}
  }
  variableRender040(vars);setTemplate040(opts.template||pref.defaultTemplate,mode==='new');if(!['new','defaults'].includes(mode))$('templateWrap040').hidden=true;
- $('designFieldsWrap040').hidden=false;updateSnapshot040();
+ $('designFieldsWrap040').hidden=false;updateSnapshot040();scheduleDesignPreview040();
 }
 async function openDesignDialog040(mode,opts={}){
  if(!designUI040.catalog||!$('designDialog040').open)await refreshCatalog040();
@@ -937,7 +939,7 @@ async function openDesignDialog040(mode,opts={}){
 }
 async function designSave040(update=false,forceName=null,forceScope=null){
  const d=designRead040(),item=designItem040();const name=forceName||ask(update?'Designname':'Name des neuen Designsystems',item?.name||'Mein Design');if(!name)return null;
- const scope=forceScope||libraryScopeUI040();let result;
+ const scope=forceScope||(designUI040.mode==='edit'?libraryScopeUI040():'personal');let result;
  if(update){if(!canEditLibrary040(item))throw Error('Dieses Design ist schreibgeschützt');result=await api('/api/library/designs/'+item.id,'PUT',{name,description:item.description||'',design:d});}
  else result=await api('/api/library/designs','POST',{name,scope,description:'',design:d});
  await refreshCatalog040();designUI040.ref=result.id;$('designChoice040').value=result.id;renderDesignChoices040();$('designUpdateSaved040').hidden=false;return result;
@@ -965,7 +967,7 @@ async function designSubmit040(){
  }else if(mode==='edit'){const result=await designSave040(false);if(result){designStatus040('Design gespeichert.');await showDesignMode040('library');}}
 }
 async function previewUI040(actual=false){
- const epoch=++designUI040.epoch,item=templateItem040(),snapshot=designUI040.mode==='new'&&item?.scope!=='builtin'&&!$('snapshotOverride040').checked;
+ clearTimeout(designPreviewTimer040);const epoch=++designUI040.epoch,item=templateItem040(),snapshot=designUI040.mode==='new'&&item?.scope!=='builtin'&&!$('snapshotOverride040').checked;
  const data=snapshot?{snapshot:true,templateId:item.id}:{templateId:['new','defaults'].includes(designUI040.mode)?selectedTemplate040():'info',design:designRead040(),variables:variableRead040(),representative:!actual};
  $('designPreviewStatus040').textContent='Typst kompiliert …';try{const blob=await (await request('/api/library/preview','POST',data)).blob();if(epoch!==designUI040.epoch)return;if(designUI040.preview)URL.revokeObjectURL(designUI040.preview);designUI040.preview=URL.createObjectURL(blob);const img=$('designPreviewImage040');img.src=designUI040.preview;img.hidden=false;$('designPreviewStatus040').textContent='Vorschau bereit.';}catch(e){$('designPreviewStatus040').textContent=e.message;throw e;}
 }
@@ -992,7 +994,7 @@ function initDesign040(){
  $('newProject').onclick=()=>void designTask040(()=>openDesignDialog040('new'));$('designOpen').onclick=()=>void designTask040(()=>openDesignDialog040('project'));$('libraryOpen').onclick=$('loadTemplates').onclick=()=>void designTask040(()=>openDesignDialog040('library'));
  $('designClose040').onclick=()=>$('designDialog040').close();$('designDialog040').addEventListener('close',()=>{designClearPreview040();designUI040.catalog=null;$('libraryGlobal040').checked=false;$('designLogoInput040').value='';});
  for(const [mode,id] of [['new','designTabNew040'],['project','designTabProject040'],['library','designTabLibrary040'],['defaults','designTabDefaults040']])$(id).onclick=()=>void designTask040(()=>showDesignMode040(mode));
- $('designChoice040').onchange=()=>{if(!designUI040.loading)designChoose040($('designChoice040').value);};$('templateChoice040').onchange=()=>{try{setTemplate040($('templateChoice040').value,true);}catch(e){designStatus040(e.message,true);}};$('snapshotOverride040').onchange=()=>{updateSnapshot040();designPreviewStale040();};
+ $('designChoice040').onchange=()=>{if(!designUI040.loading){try{designChoose040($('designChoice040').value);}catch(e){designStatus040(e.message,true);}}};$('templateChoice040').onchange=()=>{try{setTemplate040($('templateChoice040').value,true);}catch(e){designStatus040(e.message,true);}};$('snapshotOverride040').onchange=()=>{updateSnapshot040();designPreviewStale040();scheduleDesignPreview040();};
  $('designForm040').addEventListener('input',designPreviewStale040);
  $('designForm040').onsubmit=e=>{e.preventDefault();void designTask040(designSubmit040);};
  $('designSaveCopy040').onclick=()=>void designTask040(async()=>{const r=await designSave040(false);if(r)designStatus040('Design gespeichert: '+r.name);});$('designUpdateSaved040').onclick=()=>void designTask040(async()=>{const r=await designSave040(true);if(r)designStatus040('Design aktualisiert: '+r.name);});

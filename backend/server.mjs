@@ -540,16 +540,16 @@ async function catalog040(workspace){
 async function resolveDesign040(workspace,ref){const catalog=await catalog040(workspace),item=catalog.designs.find(d=>d.id===ref);if(!item)throw fail(404,'Designsystem nicht gefunden');return cleanDesign040(item.design);}
 async function templateArchive040(workspace,ref){const {scope,id}=libraryRef040(ref),data=await library040(workspace,scope),item=data.templates.find(t=>t.id===id);if(!item)throw fail(404,'Vorlage nicht gefunden');return {item,file:path.join(libraryDir040(workspace,scope),id+'.zip')};}
 async function exportProject040(p,dest){await safeTree(p);await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);const st=await fs.stat(dest);if(st.size>MAX)throw fail(413,'Vorlagen-ZIP größer als 16 MiB');return fs.readFile(dest);}
-async function unpackTemplate040(p,bytes){
+async function unpackTemplate040(p,bytes,requireMain=true){
  const z=path.join(p,'.upload.zip');await fs.writeFile(z,bytes);
  try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}
  await safeTree(p);
- if(!await mainFile(p))throw fail(422,'Vorlage enthält keine Typst-Hauptdatei');
+ if(requireMain&&!await mainFile(p))throw fail(422,'Vorlage enthält keine Typst-Hauptdatei');
 }
 async function snapshotBytes040(workspace,d){
  const dir=await fs.mkdtemp(path.join(BASE,'cache','template040-'));
  try{
-  if(d.project){const p=await project(access.paths(workspace).root,d.project);return await exportProject040(p,path.join(dir,'snapshot.zip'));}
+  if(d.project){const p=await project(access.paths(workspace).root,d.project);if(!await mainFile(p))throw fail(422,'Vorlage benötigt eine Typst-Hauptdatei');return await exportProject040(p,path.join(dir,'snapshot.zip'));}
   if(d.source){const {file}=await templateArchive040(workspace,d.source);return await readBinary(file);}
   if(d.zip){const bytes=decode(d.zip);if(bytes.length>MAX)throw fail(413,'Vorlagen-ZIP zu groß');const p=path.join(dir,'check');await fs.mkdir(p);await unpackTemplate040(p,bytes);return bytes;}
   throw fail(400,'Projekt, Vorlage oder ZIP erforderlich');
@@ -564,7 +564,7 @@ async function saveSnapshot040(workspace,scope,data,item,bytes){
 }
 async function createProject040(p,workspace,OUT,id,d){
  const catalog=await catalog040(workspace),templateId=d.templateId??catalog.preferences.defaultTemplate,designId=d.designId??catalog.preferences.defaultDesign;
- if(d.zip){await unpackTemplate040(p,decode(d.zip));return;}
+ if(d.zip){await unpackTemplate040(p,decode(d.zip),false);return;}
  if(!builtinTemplates040.some(t=>t.id===templateId)){
   const {file}=await templateArchive040(workspace,templateId);await unpackTemplate040(p,await readBinary(file));
   if(d.designId!==undefined||d.design!==undefined||d.variables!==undefined){const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,designId):old?.design||await resolveDesign040(workspace,designId);const vars=cleanVariables040(d.variables||{},old?.variables||catalog.preferences.variables);await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles!==false);}
@@ -682,7 +682,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
  if(action==='design'&&m==='GET')return json(res,200,{configuration:await readDesign040(p)});
- if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles!==false));});}
+ if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles===true||d.applyStyles!==false&&(d.design!==undefined||d.designId!==undefined)));});}
  if(action==='styles'&&m==='GET'){await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
  if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});
