@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.8';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.4.0';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.8'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.4.0'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -571,19 +571,38 @@ async function createProject040(p,workspace,OUT,id,d){
   return;
  }
  const design=d.design!==undefined?cleanDesign040(d.design):await resolveDesign040(workspace,designId);
- const v=cleanVariables040(d.variables||{},{...catalog.preferences.variables,...templateVariables040(templateId),titel:id});
+ const v=cleanVariables040(d.variables||{},{...templateVariables040(templateId),...catalog.preferences.variables,titel:id,namensfeld:templateVariables040(templateId).namensfeld,deckblatt:templateVariables040(templateId).deckblatt,inhaltsverzeichnis:templateVariables040(templateId).inhaltsverzeichnis});
  const styles=designStyles040(initialStyles037(),design),files={...templateContent040(templateId),...newDesignFiles040(design,v,styles)};
  for(const [name,value] of Object.entries(files)){const dest=path.join(p,name);await fs.mkdir(path.dirname(dest),{recursive:true,mode:0o750});await atomic(dest,value);}
 }
+
+async function previewSnapshot040(workspace,ref){
+ const {file}=await templateArchive040(workspace,ref),archive=await readBinary(file),hash=crypto.createHash('sha256').update('snapshot040:'+VERSION+':'+workspace).update(archive).digest('hex');
+ const cache=path.join(BASE,'cache'),dest=path.join(cache,'design040-'+hash+'.png');
+ if(await exists(dest)){const s=await fs.stat(dest);if(Date.now()-s.mtimeMs<86400000)return readBinary(dest);}
+ const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Speicherreserve unterschritten');
+ const dir=await fs.mkdtemp(path.join(cache,'design040-'));
+ try{
+  const p=path.join(dir,'project');await fs.mkdir(p);await unpackTemplate040(p,archive);const main=await mainFile(p),pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');
+  await fonts.ensure(workspace);
+  try{await run(path.join(BASE,'bin/typst'),['compile','--root',p,'--input','studio-mode=schueler',...fonts.args(workspace),await locate(p,main),pdf],p);}catch(e){throw fail(422,'Vorschau: '+(e.stderr||e.message).slice(-3000));}
+  await run('/usr/bin/pdftoppm',['-f','1','-l','1','-scale-to','640','-png','-singlefile',pdf,png.slice(0,-4)],dir);
+  const bytes=await fs.readFile(png);if(bytes.length>1024*1024)throw fail(413,'Vorschau zu groß');await atomic(dest,bytes);
+  const list=[];for(const e of await fs.readdir(cache))if(/^design040-[a-f0-9]{64}\.png$/.test(e)){const f=path.join(cache,e);list.push({f,time:(await fs.stat(f)).mtimeMs});}
+  list.sort((a,b)=>b.time-a.time);for(const item of list.slice(48))await fs.rm(item.f,{force:true});return bytes;
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+
 async function previewDesign040(workspace,input){
+ if(input.snapshot===true)return previewSnapshot040(workspace,input.templateId);
  const catalog=await catalog040(workspace),d=input.design!==undefined?cleanDesign040(input.design):await resolveDesign040(workspace,input.designId??catalog.preferences.defaultDesign);
  const tid=input.templateId??'info',known=builtinTemplates040.some(t=>t.id===tid);if(!known)await templateArchive040(workspace,tid);
  const variables=cleanVariables040(input.variables||{},{...templateVariables040(known?tid:'info'),titel:'Dokumentgestaltung',untertitel:'Musterseite',institution:'Beispielschule',bildungsgang:'Berufliche Bildung',lernfeld:'Lernfeld 2',autor:'EduScriptStudio',datum:'01.01.2026'});
  // A representative content page instead of an empty cover or table of contents.
- variables.deckblatt=false;variables.inhaltsverzeichnis=false;
+ if(input.representative!==false){variables.deckblatt=false;variables.inhaltsverzeichnis=false;}
  const styles=designStyles040(initialStyles037(),d);
  let files={...templateContent040(known?tid:'info'),...newDesignFiles040(d,variables,styles)};
- files['main.typ']+='\n= Gestaltungselemente\n\nEin kurzer Beispielabsatz zur Beurteilung der Schrift, der Seitenränder und der Abstände.\n#definition[Definition und fachlicher Inhalt.]\n#merksatz[Eine wichtige Erkenntnis.]\n#table(columns: 2, [Begriff], [Bedeutung], [Beispiel], [Text])\n';
+ if(input.representative!==false)files['main.typ']+='\n= Gestaltungselemente\n\nEin kurzer Beispielabsatz zur Beurteilung der Schrift, der Seitenränder und der Abstände.\n#definition[Definition und fachlicher Inhalt.]\n#merksatz[Eine wichtige Erkenntnis.]\n#table(columns: 2, [Begriff], [Bedeutung], [Beispiel], [Text])\n';
  const hash=crypto.createHash('sha256').update('design040:'+VERSION+':'+workspace);for(const [k,v] of Object.entries(files))hash.update(k).update(v);
  const cache=path.join(BASE,'cache'),dest=path.join(cache,'design040-'+hash.digest('hex')+'.png');
  if(await exists(dest)){const st=await fs.stat(dest);if(Date.now()-st.mtimeMs<86400000)return readBinary(dest);}

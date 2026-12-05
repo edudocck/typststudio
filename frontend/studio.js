@@ -11,7 +11,7 @@ const pdfInspect={epoch:0,page:1,pages:0,revision:'',url:null,interactive:true,s
 let editorRevision037=0;
 let editingDuringTask=false;
 async function task(fn){if(active)return;let failed=false;editingDuringTask=fn===compile||fn===saveAll;active=true;clearTimeout(timer);controls();try{await fn();}catch(e){failed=true;pending=false;status(e.message,true);}finally{active=false;editingDuringTask=false;controls();if(!failed&&(pending||($('autoSave').checked&&dirty())))schedule();}}
-function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();}
+function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('designOpen').disabled=active||!project;$('libraryOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();}
 function setPreview(blob){resetPDF037();if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=blob?URL.createObjectURL(blob):null;$('pdfFrame').hidden=!pdfUrl;$('emptyPreview').hidden=!!pdfUrl;if(pdfUrl)$('pdfFrame').src=pdfUrl;else $('pdfFrame').removeAttribute('src');$('previewState').textContent=pdfUrl?'Aktuell':'Keine Vorschau';$('pdfInspectOpen').hidden=!pdfUrl;if(markdownFile(current))refreshMarkdown();controls();}
 function stale(){if(pdfUrl)$('previewState').textContent='Älterer Stand';}
 function schedule(){clearTimeout(timer);pending=$('auto').checked&&!!project&&!!main;if(active)return;if(pending)timer=setTimeout(()=>{pending=false;void task(compile);},1000);else if($('autoSave').checked&&project&&dirty())timer=setTimeout(()=>void task(saveAll),1600);}
@@ -23,8 +23,8 @@ function renderTabs(){const root=$('tabs');root.replaceChildren();for(const [p,t
 function closeTab(p){const t=tabs.get(p);if(!t)return;if(current===p){editor?.setModel(null);current='';}t.model?.dispose();tabs.delete(p);if(!current)current=[...tabs.keys()].at(-1)||'';showEditor();renderTabs();renderTree();}
 function closeAll(){editor?.setModel(null);for(const t of tabs.values())t.model?.dispose();tabs.clear();current='';selected='';showEditor();renderTabs();}
 async function openFile(p){selected=p;if(!textFile(p)){renderTree();controls();return;}if(!tabs.has(p)){const r=await api(base()+'/file?path='+encodeURIComponent(p));tabs.set(p,{value:r.source,saved:r.source});}selectTab(p);}
-function renderTree(){const el=$('tree');el.replaceChildren();for(const e of tree){if(e.path==='stile.json')continue;const parts=e.path.split('/');if(parts.slice(0,-1).some((_,i)=>collapsed.has(parts.slice(0,i+1).join('/'))))continue;const b=document.createElement('button');b.className='treeitem'+(selected===e.path?' active':'');b.style.paddingLeft=(5+14*(parts.length-1))+'px';b.title=e.path;const icon=document.createElement('span');icon.textContent=e.type==='folder'?(collapsed.has(e.path)?'▸ 📁':'▾ 📂'):(textFile(e.path)?'▤':'◈');const name=document.createElement('span');name.className='filename';name.textContent=parts.at(-1);b.append(icon,name);if(e.path===main){const mark=document.createElement('span');mark.className='mainmark';mark.textContent='MAIN';b.append(mark);}b.onclick=()=>void task(async()=>{selected=e.path;if(e.type==='folder'){if(collapsed.has(e.path))collapsed.delete(e.path);else collapsed.add(e.path);renderTree();}else await openFile(e.path);});el.append(b);}controls();}
-async function refresh(){if(!project)return;const d=await api(base()+'/tree');tree=d.files;main=d.main;const s=$('mainFile');s.replaceChildren();for(const f of tree.filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&e.path!=='stile.typ')){const o=new Option(f.path,f.path);s.add(o);}if(main)s.value=main;renderTree();}
+function renderTree(){const el=$('tree');el.replaceChildren();for(const e of tree){if(['stile.json','design.json'].includes(e.path))continue;const parts=e.path.split('/');if(parts.slice(0,-1).some((_,i)=>collapsed.has(parts.slice(0,i+1).join('/'))))continue;const b=document.createElement('button');b.className='treeitem'+(selected===e.path?' active':'');b.style.paddingLeft=(5+14*(parts.length-1))+'px';b.title=e.path;const icon=document.createElement('span');icon.textContent=e.type==='folder'?(collapsed.has(e.path)?'▸ 📁':'▾ 📂'):(textFile(e.path)?'▤':'◈');const name=document.createElement('span');name.className='filename';name.textContent=parts.at(-1);b.append(icon,name);if(e.path===main){const mark=document.createElement('span');mark.className='mainmark';mark.textContent='MAIN';b.append(mark);}b.onclick=()=>void task(async()=>{selected=e.path;if(e.type==='folder'){if(collapsed.has(e.path))collapsed.delete(e.path);else collapsed.add(e.path);renderTree();}else await openFile(e.path);});el.append(b);}controls();}
+async function refresh(){if(!project)return;const d=await api(base()+'/tree');tree=d.files;main=d.main;const s=$('mainFile');s.replaceChildren();for(const f of tree.filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&!['stile.typ','layout.typ','variablen.typ'].includes(e.path))){const o=new Option(f.path,f.path);s.add(o);}if(main)s.value=main;renderTree();}
 async function loadProjects(){const list=(await api('/api/projects')).projects;$('projects').replaceChildren(new Option('Projekt auswählen',''));for(const p of list)$('projects').add(new Option(p.id,p.id));$('projects').value=project;return list;}
 async function saveAll(){if(!project)return;let n=0;for(const [p,t] of tabs){if(t.value===t.saved)continue;const v=t.value;await api(base()+'/file','PUT',{path:p,source:v});t.saved=v;n++;}if(n)stale();renderTabs();status(n?`${n} Datei(en) gespeichert`:'Alles gespeichert');}
 async function leave(){if(!dirty())return true;if(confirm('Ungespeicherte Dateien speichern?')){await saveAll();return true;}return confirm('Ungespeicherte Änderungen verwerfen?');}
@@ -830,7 +830,185 @@ function initAbout038(){
  $('aboutClose').onclick=()=>$('aboutDialog').close();
  $('aboutOpen').onclick=async()=>{$('aboutDialog').showModal();$('aboutStatus').textContent='Ermittle installierte Versionen …';try{const r=await fetch(PREFIX+'/api/about',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();$('aboutVersion').textContent=d.version;for(const e of document.querySelectorAll('[data-about-version]'))e.textContent=d.versions[e.dataset.aboutVersion]||'Nicht ermittelt';$('aboutStatus').textContent='';}catch{$('aboutStatus').textContent='Installierte Versionen konnten nicht ermittelt werden. Die Lizenzlinks bleiben verfügbar.';}};
 }
-initEditor026();initMedia030();initStyles035();initAccounts036();initPDF037();initAbout038();
+
+// BEGIN DESIGN UI 040
+const designUI040={mode:'new',catalog:null,design:null,vars:{},ref:'sachlich',preview:null,epoch:0,loadedProject:'',configuration:null,loading:false,fields:new Map(),variables:new Map(),extra:new Map()};
+const designFieldGroups040=[
+ ['Seite',[['paper','Papierformat','select',['a4','a5','a3','us-letter']],['landscape','Querformat','checkbox'],['top','Rand oben (mm)','number',8,60,1],['bottom','Rand unten (mm)','number',8,60,1],['left','Rand links (mm)','number',5,60,1],['right','Rand rechts (mm)','number',5,60,1]]],
+ ['Schrift und Absätze',[['font','Grundschrift','font'],['size','Grundschrift (pt)','number',6,36,.5],['leading','Zeilenabstand (em)','number',.15,2,.05],['paragraph','Absatzabstand (em)','number',0,3,.05],['indent','Erstzeileneinzug (mm)','number',0,20,.5],['justify','Blocksatz','checkbox'],['headingFont','Überschriftenschrift','font'],['numbering','Überschriftennummerierung','select',['none','1.','1.1','I.']]]],
+ ['Farbpalette',[['primary','Primärfarbe','color'],['secondary','Sekundärfarbe','color'],['accent','Akzentfarbe','color'],['background','Box-Hintergrund','color'],['ink','Textfarbe','color']]],
+ ['Kopf- und Fußzeile',[['header','Kopfzeile (Variablen in geschweiften Klammern)','text'],['headerAlign','Kopfzeile ausrichten','select',['left','center','right']],['headerLine','Trennlinie','checkbox'],['logoHeight','Logo-Höhe (mm)','number',4,28,1],['footer','Fußzeile','text'],['footerAlign','Fußzeile ausrichten','select',['left','center','right']],['pageNumbers','Seitenzahlen','checkbox'],['showDate','Datum in Fußzeile','checkbox']]],
+ ['Tabellen und Abbildungen',[['tableStroke','Tabellenrahmen (pt)','number',0,4,.1],['tableHeader','Erste Tabellenzeile','color'],['tableStripe','Alternierende Zeilen','color'],['tableInset','Zellinnenabstand (pt)','number',0,24,.5],['captionSize','Bildbeschriftung (pt)','number',6,20,.5],['captionColor','Farbe Bildbeschriftung','color'],['figureStroke','Bildrahmen (pt)','number',0,4,.1]]],
+ ['Listen, Deckblatt und Inhaltsverzeichnis',[['listMarker','Aufzählungszeichen','select',['•','–','▪','○']],['enumNumbering','Nummerierte Liste','select',['1.','a)','(1)','I.']],['coverTitleSize','Deckblatt-Titel (pt)','number',16,64,1],['outlineDepth','Gliederungstiefe','number',1,6,1],['outlineSize','Inhaltsverzeichnis (pt)','number',6,24,.5]]],
+ ['Logische Stile',[['boxSize','Box-Grundschrift (pt)','number',6,36,.5],['boxRadius','Eckenradius (pt)','number',0,24,.5],['boxStroke','Rahmen (pt)','number',0,5,.1],['boxPadding','Innenabstand (pt)','number',0,36,.5],['boxSpacing','Abstand (pt)','number',0,36,.5],['iconSet','Icon-Set','select',['outline','color','mono','none','symbol']]]]
+];
+const variableFieldsUI040=[['titel','Titel'],['untertitel','Untertitel'],['institution','Schule / Institution'],['bildungsgang','Bildungsgang'],['lernfeld','Lernfeld'],['klasse','Klasse'],['autor','Autor'],['datum','Datum'],['absender','Absender (Brief)'],['empfaenger','Empfänger (Brief)'],['betreff','Betreff (Brief)'],['namensfeld','Namensfeld','checkbox'],['deckblatt','Deckblatt','checkbox'],['inhaltsverzeichnis','Inhaltsverzeichnis','checkbox']];
+const clone040=x=>JSON.parse(JSON.stringify(x));
+const scopeName040=x=>({builtin:'Grundbestand',personal:'Persönlich',global:'Global'}[x]||x);
+const selectedTemplate040=()=>$('templateChoice040').value;
+const templateItem040=()=>designUI040.catalog?.templates.find(t=>t.id===selectedTemplate040());
+const designItem040=()=>designUI040.catalog?.designs.find(d=>d.id===designUI040.ref);
+function designStatus040(text,error=false){const e=$('designStatus040');e.textContent=text;e.classList.toggle('error',error);}
+function designField040(label,type,opts=[],value){
+ const wrap=document.createElement('label');wrap.textContent=label;let el;
+ if(type==='select'){el=document.createElement('select');const labels={none:'Keine',left:'Links',center:'Zentriert',right:'Rechts',outline:'Outline',color:'Farbig',mono:'Schwarz-Weiß',symbol:'Textsymbole'};for(const v of opts)el.add(new Option(labels[v]||v,v));}
+ else if(type==='textarea'){el=document.createElement('textarea');el.rows=3;el.maxLength=1000;}
+ else{el=document.createElement('input');el.type=type==='font'?'text':type;if(type==='number'){el.min=opts[0];el.max=opts[1];el.step=opts[2];el.required=true;}else if(type==='font'){el.setAttribute('list','designFontList040');el.maxLength=120;el.required=true;}else if(type==='text')el.maxLength=500;}
+ if(type==='checkbox')el.checked=!!value;else el.value=value??'';
+ if(type==='checkbox'){wrap.textContent='';wrap.append(el,document.createTextNode(' '+label));wrap.classList.add('design-check040');}else wrap.append(el);
+ return {wrap,el,type};
+}
+function designReadField040(f){return f.type==='checkbox'?f.el.checked:f.type==='number'?Number(f.el.value):f.el.value;}
+function designGroup040(host,title,open=false){const el=document.createElement('details');el.open=open;const sum=document.createElement('summary');sum.textContent=title;const fields=document.createElement('div');fields.className='design-fields040';el.append(sum,fields);host.append(el);return fields;}
+function designRenderFields040(){
+ const host=$('designFields040'),d=designUI040.design;host.replaceChildren();designUI040.fields.clear();if(!d)return;
+ for(const [group,fields] of designFieldGroups040){const grid=designGroup040(host,group,group==='Seite'||group==='Schrift und Absätze');for(const [key,label,type,...opts] of fields){const field=designField040(label,type,opts,d[key]);designUI040.fields.set(key,field);grid.append(field.wrap);}}
+ const headings=designGroup040(host,'Überschriften (6 Ebenen)');for(let i=0;i<6;i++){const title=document.createElement('strong');title.textContent='Ebene '+(i+1);title.className='design-level040';headings.append(title);for(const [key,label,type,...opts] of [['size','Größe (pt)','number',6,64,.5],['color','Farbe','color'],['above','Abstand davor (pt)','number',0,36,.5],['below','Abstand danach (pt)','number',0,36,.5]]){const field=designField040(label,type,opts,d.headings[i][key]);designUI040.fields.set('h'+i+'.'+key,field);headings.append(field.wrap);}}
+ designLogo040();
+}
+function designRead040(){
+ const d=clone040(designUI040.design);for(const [k,f] of designUI040.fields){if(/^h[0-5]\./.test(k))d.headings[Number(k[1])][k.slice(3)]=designReadField040(f);else d[k]=designReadField040(f);}return d;
+}
+function designLogo040(){const img=$('designLogoPreview040');img.hidden=!designUI040.design?.logo;if(!img.hidden)img.src='data:image/png;base64,'+designUI040.design.logo;else img.removeAttribute('src');}
+function variableRender040(v){
+ designUI040.vars=clone040(v||{});const host=$('variableFields040');host.replaceChildren();designUI040.variables.clear();designUI040.extra.clear();$('variableExtra040').replaceChildren();
+ for(const [key,label,type] of variableFieldsUI040){const field=designField040(label,type||(['absender','empfaenger'].includes(key)?'textarea':'text'),[],designUI040.vars[key]);designUI040.variables.set(key,field);host.append(field.wrap);}
+ const known=new Set(variableFieldsUI040.map(x=>x[0]));for(const [key,value] of Object.entries(designUI040.vars))if(!known.has(key))variableAdd040(key,value);
+}
+function variableAdd040(key='',value=''){
+ const row=document.createElement('div');row.className='variable-extra040';const k=document.createElement('input'),v=document.createElement('input'),del=document.createElement('button');k.placeholder='variablenname';k.pattern='[a-z][a-z0-9_-]{0,39}';k.required=true;k.maxLength=40;k.value=key;v.placeholder='Wert';v.value=value;v.maxLength=500;del.type='button';del.textContent='Entfernen';del.onclick=()=>{designUI040.extra.delete(row);row.remove();};row.append(k,v,del);designUI040.extra.set(row,{k,v});$('variableExtra040').append(row);
+}
+function variableRead040(){
+ const v=Object.create(null);for(const [k,f] of designUI040.variables)v[k]=designReadField040(f);
+ for(const {k,value,v:val} of designUI040.extra.values()){const key=k.value.trim();if(!key||!(/^[a-z][a-z0-9_-]{0,39}$/.test(key))||Object.hasOwn(v,key)||['constructor','prototype','__proto__'].includes(key))throw Error('Ungültiger oder doppelter Variablenname: '+key);v[key]=val.value;}return v;
+}
+function designChoose040(ref){
+ const item=designUI040.catalog.designs.find(d=>d.id===ref);if(!item)throw Error('Design nicht gefunden');designUI040.ref=ref;designUI040.design=clone040(item.design);$('designChoice040').value=ref;designRenderFields040();renderDesignChoices040();$('designUpdateSaved040').hidden=!canEditLibrary040(item);designPreviewStale040();
+}
+function renderDesignChoices040(){
+ const host=$('designChoices040');host.replaceChildren();for(const item of designUI040.catalog.designs.filter(x=>x.scope==='builtin')){
+  const btn=document.createElement('button');btn.type='button';btn.className='design-preset040'+(item.id===designUI040.ref?' selected040':'');btn.setAttribute('aria-pressed',String(item.id===designUI040.ref));const title=document.createElement('strong');title.textContent=item.name;
+  const sample=document.createElement('div');sample.className='design-sample040';sample.style.color=item.design.primary;sample.style.borderColor=item.design.secondary;const heading=document.createElement('b');heading.textContent='Überschrift';const box=document.createElement('span');box.textContent='Definition · Beispieltext';box.style.background=item.design.background;box.style.color=item.design.secondary;sample.append(heading,box);btn.append(sample,title);btn.onclick=()=>designChoose040(item.id);host.append(btn);
+ }
+}
+function canEditLibrary040(item){return !!item&&(item.scope==='personal'||item.scope==='global'&&identity?.role==='admin');}
+function libraryScopeUI040(){return identity?.role==='admin'&&$('libraryGlobal040').checked?'global':'personal';}
+function designButton040(text,fn){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=()=>void designTask040(fn);return b;}
+function designPreviewStale040(){if(designUI040.preview)$('designPreviewStatus040').textContent='Vorschau ggf. veraltet – erneut kompilieren.';}
+function designClearPreview040(){designUI040.epoch++;if(designUI040.preview)URL.revokeObjectURL(designUI040.preview);designUI040.preview=null;$('designPreviewImage040').hidden=true;$('designPreviewImage040').removeAttribute('src');$('designPreviewStatus040').textContent='';}
+async function designTask040(fn){if(designUI040.loading||active)return;designUI040.loading=true;designStatus040('');try{await task(async()=>{try{await fn();}catch(e){designStatus040(e.message,true);}});}finally{designUI040.loading=false;}}
+function fillCatalog040(){
+ const c=designUI040.catalog;for(const [id,list] of [['templateChoice040',c.templates],['designChoice040',c.designs]]){const sel=$(id),prev=sel.value;sel.replaceChildren();for(const scope of ['builtin','personal','global']){const group=document.createElement('optgroup');group.label=scopeName040(scope);for(const item of list.filter(x=>x.scope===scope))group.append(new Option(item.name,item.id));if(group.children.length)sel.append(group);}if(list.some(x=>x.id===prev))sel.value=prev;}
+}
+async function refreshCatalog040(){designUI040.catalog=await api('/api/library');fillCatalog040();}
+function setTemplate040(ref,updateVars=true){
+ const item=designUI040.catalog.templates.find(t=>t.id===ref);if(!item)throw Error('Vorlage nicht gefunden');$('templateChoice040').value=ref;$('templateDescription040').textContent=item.description||scopeName040(item.scope)+' · '+(item.size?bytesLabel(item.size):'');
+ $('snapshotOverrideWrap040').hidden=item.scope==='builtin'||designUI040.mode!=='new';
+ if(updateVars&&item.scope==='builtin'&&designUI040.mode==='new'){
+  const vars=variableRead040();vars.namensfeld=['worksheet','exam'].includes(ref);vars.deckblatt=['book','report'].includes(ref);vars.inhaltsverzeichnis=vars.deckblatt;variableRender040(vars);
+ }
+ updateSnapshot040();designPreviewStale040();
+}
+function updateSnapshot040(){const snapshot=designUI040.mode==='new'&&templateItem040()?.scope!=='builtin';const useCopy=snapshot&&!$('snapshotOverride040').checked;$('designFieldsWrap040').hidden=useCopy;$('designPreviewCaption040').textContent=useCopy?'Originalvorlage – erste Seite, echt kompiliert.':'Echte Typst-Mustervorschau oder erste Dokumentseite.';}
+async function showDesignMode040(mode,opts={}){
+ designUI040.mode=mode;designClearPreview040();designStatus040('');$('designLibrary040').hidden=mode!=='library';$('designEditor040').hidden=mode==='library';
+ $('designTabProject040').disabled=!project;for(const [m,id] of [['new','designTabNew040'],['project','designTabProject040'],['library','designTabLibrary040'],['defaults','designTabDefaults040']])$(id).classList.toggle('selected040',mode===m);
+ $('designTitle040').textContent={new:'Neues Projekt',project:'Dokumentdesign',library:'Vorlagen und Designsysteme',defaults:'Persönliches Corporate Design',edit:'Designsystem bearbeiten'}[mode];
+ if(mode==='library'){renderLibrary040();return;}
+ const pref=designUI040.catalog.preferences;
+ $('projectNameWrap040').hidden=mode!=='new';$('projectName040').required=mode==='new';$('templateWrap040').hidden=!['new','defaults'].includes(mode);
+ $('designApplyStylesWrap040').hidden=!['new','project'].includes(mode);$('designApplyStyles040').checked=mode==='new';
+ $('designSubmit040').textContent={new:'Projekt anlegen',project:'Design auf Projekt anwenden',defaults:'Persönlichen Standard speichern',edit:'Als persönliches Design speichern'}[mode];
+ $('snapshotOverride040').checked=false;
+ let vars=clone040(pref.variables||{});
+ if(mode==='project'){
+  if(!project)throw Error('Kein Projekt geöffnet');await saveAll();const r=await api(base()+'/design');designUI040.loadedProject=project;designUI040.configuration=r.configuration;const ref=opts.design||pref.defaultDesign;designChoose040(ref);
+  if(r.configuration){designUI040.design=clone040(r.configuration.design);designUI040.ref='';$('designChoice040').selectedIndex=-1;designRenderFields040();renderDesignChoices040();$('designUpdateSaved040').hidden=true;vars=r.configuration.variables;}else{vars={...vars,titel:project};designStatus040('Bestehendes Projekt: Das Layout wird erst nach Bestätigung eingebunden. Vorhandene lokale #set-Regeln können Vorrang haben.');}
+ }else{
+  designChoose040(opts.design||pref.defaultDesign);
+  if(mode==='new'){$('projectName040').value='projekt-'+Date.now();vars.titel='Neues Dokument';}
+ }
+ variableRender040(vars);setTemplate040(opts.template||pref.defaultTemplate,mode==='new');if(!['new','defaults'].includes(mode))$('templateWrap040').hidden=true;
+ $('designFieldsWrap040').hidden=false;updateSnapshot040();
+}
+async function openDesignDialog040(mode,opts={}){
+ if(!designUI040.catalog||!$('designDialog040').open)await refreshCatalog040();
+ if(!$('designDialog040').open)$('designDialog040').showModal();await showDesignMode040(mode,opts);
+}
+async function designSave040(update=false,forceName=null,forceScope=null){
+ const d=designRead040(),item=designItem040();const name=forceName||ask(update?'Designname':'Name des neuen Designsystems',item?.name||'Mein Design');if(!name)return null;
+ const scope=forceScope||libraryScopeUI040();let result;
+ if(update){if(!canEditLibrary040(item))throw Error('Dieses Design ist schreibgeschützt');result=await api('/api/library/designs/'+item.id,'PUT',{name,description:item.description||'',design:d});}
+ else result=await api('/api/library/designs','POST',{name,scope,description:'',design:d});
+ await refreshCatalog040();designUI040.ref=result.id;$('designChoice040').value=result.id;renderDesignChoices040();$('designUpdateSaved040').hidden=false;return result;
+}
+async function designSubmit040(){
+ const mode=designUI040.mode,tid=selectedTemplate040();
+ if(mode==='new'){
+  const id=$('projectName040').value.trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(id))throw Error('Projektname: Buchstaben, Zahlen, - und _');
+  if(!await leave())return;
+  const item=templateItem040(),data={id,templateId:tid};if(item.scope==='builtin'||$('snapshotOverride040').checked){data.design=designRead040();data.variables=variableRead040();data.applyStyles=$('designApplyStyles040').checked;}
+  await api('/api/projects','POST',data);closeAll();await loadProjects();await switchProject(id);$('designDialog040').close();status('Projekt '+id+' angelegt.');
+ }else if(mode==='project'){
+  if(project!==designUI040.loadedProject)throw Error('Projekt wurde gewechselt');
+  if(!confirm('Layout und Dokumentvariablen ändern?'+($('designApplyStyles040').checked?' Die grafische Gestaltung der logischen Stile wird ebenfalls geändert.':' Individuelle logische Stile bleiben unverändert.')))return;
+  await saveAll();const r=await api(base()+'/design','PUT',{design:designRead040(),variables:variableRead040(),applyStyles:$('designApplyStyles040').checked});designUI040.configuration=r;const file=current;closeAll();setPreview(null);await refresh();await openFile(tree.some(e=>e.path===file&&e.type==='file')?file:main);$('designDialog040').close();status('Dokumentdesign gespeichert.');await compile();
+ }else if(mode==='defaults'){
+  const d=designRead040(),item=designItem040();let ref=designUI040.ref;
+  // Always make a personal copy for edited corporate design; never mutate a global preset implicitly.
+  if(!item||JSON.stringify(d)!==JSON.stringify(item.design)){
+   const existing=designUI040.catalog.designs.find(x=>x.scope==='personal'&&x.name==='Mein Corporate Design');
+   if(existing){await api('/api/library/designs/'+existing.id,'PUT',{name:existing.name,design:d});ref=existing.id;}
+   else{const created=await api('/api/library/designs','POST',{name:'Mein Corporate Design',scope:'personal',design:d});ref=created.id;}
+  }
+  await api('/api/library/preferences','PUT',{defaultDesign:ref,defaultTemplate:tid,variables:variableRead040()});await refreshCatalog040();designStatus040('Persönlicher Standard gespeichert.');
+ }else if(mode==='edit'){const result=await designSave040(false);if(result){designStatus040('Design gespeichert.');await showDesignMode040('library');}}
+}
+async function previewUI040(actual=false){
+ const epoch=++designUI040.epoch,item=templateItem040(),snapshot=designUI040.mode==='new'&&item?.scope!=='builtin'&&!$('snapshotOverride040').checked;
+ const data=snapshot?{snapshot:true,templateId:item.id}:{templateId:['new','defaults'].includes(designUI040.mode)?selectedTemplate040():'info',design:designRead040(),variables:variableRead040(),representative:!actual};
+ $('designPreviewStatus040').textContent='Typst kompiliert …';try{const blob=await (await request('/api/library/preview','POST',data)).blob();if(epoch!==designUI040.epoch)return;if(designUI040.preview)URL.revokeObjectURL(designUI040.preview);designUI040.preview=URL.createObjectURL(blob);const img=$('designPreviewImage040');img.src=designUI040.preview;img.hidden=false;$('designPreviewStatus040').textContent='Vorschau bereit.';}catch(e){$('designPreviewStatus040').textContent=e.message;throw e;}
+}
+function libraryCard040(item,kind){
+ const card=document.createElement('article');card.className='library-card040';const heading=document.createElement('strong'),meta=document.createElement('small'),desc=document.createElement('p'),actions=document.createElement('div');heading.textContent=item.name;meta.textContent=scopeName040(item.scope)+(item.size?' · '+bytesLabel(item.size):'');desc.textContent=item.description||'';actions.className='actions';card.append(heading,meta,desc,actions);
+ if(kind==='templates'){
+  actions.append(designButton040('Neues Projekt',()=>showDesignMode040('new',{template:item.id})));
+  if(item.scope!=='builtin'){
+   actions.append(designButton040('ZIP exportieren',async()=>download(await (await request('/api/library/templates/'+item.id+'/zip')).blob(),item.name+'.zip')),designButton040('Duplizieren',async()=>{const name=ask('Name der Kopie',item.name+' – Kopie');if(name){await api('/api/library/templates','POST',{name,source:item.id,scope:libraryScopeUI040()});await refreshCatalog040();renderLibrary040();}}));
+   if(canEditLibrary040(item))actions.append(designButton040('Umbenennen',async()=>{const name=ask('Vorlagenname',item.name);if(name){await api('/api/library/templates/'+item.id,'PATCH',{name});await refreshCatalog040();renderLibrary040();}}),designButton040('Durch aktuelles Projekt ersetzen',async()=>{if(!project)throw Error('Kein Projekt geöffnet');if(!confirm('Vorlage vollständig durch das aktuelle Projekt ersetzen? Alle Inhalte und Medien werden kopiert.'))return;await saveAll();await api('/api/library/templates/'+item.id,'PUT',{project});await refreshCatalog040();renderLibrary040();}),designButton040('Löschen',async()=>{if(confirm('Vorlage löschen? Bestehende Projekte bleiben unverändert.')){await api('/api/library/templates/'+item.id,'DELETE');await refreshCatalog040();renderLibrary040();}}));
+  }
+ }else{
+  const palette=document.createElement('div');palette.className='palette040';for(const key of ['primary','secondary','accent','background','ink']){const c=document.createElement('span');c.style.background=item.design[key];c.title=item.design[key];palette.append(c);}card.insertBefore(palette,desc);
+  actions.append(designButton040('Bearbeiten / Kopieren',()=>showDesignMode040('edit',{design:item.id})),designButton040('Export',()=>download(new Blob([JSON.stringify({version:1,name:item.name,description:item.description||'',design:item.design},null,2)],{type:'application/json'}),item.name+'.json')));
+  if(project)actions.append(designButton040('Für Projekt wählen',async()=>{await showDesignMode040('project');designChoose040(item.id);}));
+  if(canEditLibrary040(item))actions.append(designButton040('Löschen',async()=>{if(confirm('Designsystem löschen? Bestehende Projekte bleiben unverändert.')){await api('/api/library/designs/'+item.id,'DELETE');await refreshCatalog040();renderLibrary040();}}));
+ }return card;
+}
+function renderLibrary040(){
+ $('libraryScopeWrap040').hidden=identity?.role!=='admin';$('librarySnapshot040').disabled=!project;
+ for(const [key,id] of [['templates','libraryTemplates040'],['designs','libraryDesigns040']]){const host=$(id);host.replaceChildren();for(const item of designUI040.catalog[key])host.append(libraryCard040(item,key));}
+}
+function initDesign040(){
+ $('newProject').onclick=()=>void designTask040(()=>openDesignDialog040('new'));$('designOpen').onclick=()=>void designTask040(()=>openDesignDialog040('project'));$('libraryOpen').onclick=$('loadTemplates').onclick=()=>void designTask040(()=>openDesignDialog040('library'));
+ $('designClose040').onclick=()=>$('designDialog040').close();$('designDialog040').addEventListener('close',()=>{designClearPreview040();designUI040.catalog=null;$('libraryGlobal040').checked=false;$('designLogoInput040').value='';});
+ for(const [mode,id] of [['new','designTabNew040'],['project','designTabProject040'],['library','designTabLibrary040'],['defaults','designTabDefaults040']])$(id).onclick=()=>void designTask040(()=>showDesignMode040(mode));
+ $('designChoice040').onchange=()=>{if(!designUI040.loading)designChoose040($('designChoice040').value);};$('templateChoice040').onchange=()=>{try{setTemplate040($('templateChoice040').value,true);}catch(e){designStatus040(e.message,true);}};$('snapshotOverride040').onchange=()=>{updateSnapshot040();designPreviewStale040();};
+ $('designForm040').addEventListener('input',designPreviewStale040);
+ $('designForm040').onsubmit=e=>{e.preventDefault();void designTask040(designSubmit040);};
+ $('designSaveCopy040').onclick=()=>void designTask040(async()=>{const r=await designSave040(false);if(r)designStatus040('Design gespeichert: '+r.name);});$('designUpdateSaved040').onclick=()=>void designTask040(async()=>{const r=await designSave040(true);if(r)designStatus040('Design aktualisiert: '+r.name);});
+ $('designExport040').onclick=()=>{try{download(new Blob([JSON.stringify({version:1,name:designItem040()?.name||'Mein Design',design:designRead040()},null,2)],{type:'application/json'}),'design.json');}catch(e){designStatus040(e.message,true);}};
+ $('designLoadFonts040').onclick=()=>void designTask040(async()=>{await loadFonts();$('designFontList040').replaceChildren(...fontNames.map(n=>new Option(n,n)));designStatus040(fontNames.length+' installierte Schriften geladen.');});
+ $('designLogoInput040').onchange=()=>void designTask040(async()=>{const file=$('designLogoInput040').files[0];$('designLogoInput040').value='';if(!file)return;if(file.size>256*1024||file.type!=='image/png')throw Error('PNG bis 256 KiB erforderlich');designUI040.design.logo=await base64(file);designLogo040();designPreviewStale040();});
+ $('designLogoRemove040').onclick=()=>{designUI040.design.logo='';designLogo040();designPreviewStale040();};
+ $('variableAdd040').onclick=()=>{if(designUI040.extra.size<24)variableAdd040();};
+ $('designPreview040').onclick=()=>void designTask040(()=>previewUI040(false));$('designPreviewActual040').onclick=()=>void designTask040(()=>previewUI040(true));
+ $('librarySnapshot040').onclick=()=>void designTask040(async()=>{if(!project)throw Error('Kein Projekt geöffnet');const name=ask('Vorlagenname',project);if(!name)return;if(!confirm('Alle Dateien, Inhalte und Medien des aktuellen Projekts in '+scopeName040(libraryScopeUI040())+'e Vorlage kopieren?'))return;await saveAll();await api('/api/library/templates','POST',{project,name,scope:libraryScopeUI040()});await refreshCatalog040();renderLibrary040();designStatus040('Vorlage gespeichert.');});
+ $('libraryImportZip040').onclick=()=>$('libraryZipInput040').click();$('libraryZipInput040').onchange=()=>void designTask040(async()=>{const file=$('libraryZipInput040').files[0];$('libraryZipInput040').value='';if(!file)return;const name=ask('Vorlagenname',file.name.replace(/\.zip$/i,''));if(!name)return;await api('/api/library/templates','POST',{name,scope:libraryScopeUI040(),zip:await base64(file)});await refreshCatalog040();renderLibrary040();designStatus040('Vorlage importiert.');});
+ $('libraryImportDesign040').onclick=()=>$('libraryDesignInput040').click();$('libraryDesignInput040').onchange=()=>void designTask040(async()=>{const file=$('libraryDesignInput040').files[0];$('libraryDesignInput040').value='';if(!file)return;if(file.size>600000)throw Error('Design-Datei zu groß');const data=JSON.parse(await file.text());if(data.version!==1||!data.design)throw Error('Ungültiges Designformat');const name=ask('Designname',data.name||file.name.replace(/\.json$/i,''));if(!name)return;await api('/api/library/designs','POST',{name,scope:libraryScopeUI040(),description:data.description||'',design:data.design});await refreshCatalog040();renderLibrary040();designStatus040('Design importiert.');});
+}
+// END DESIGN UI 040
+
+initEditor026();initMedia030();initStyles035();initAccounts036();initPDF037();initAbout038();initDesign040();
 if(window.require){window.require.config({paths:{vs:PREFIX+'/monaco/vs'}});window.require(['vs/editor/editor.main'],()=>{monaco.languages.register({id:'typst'});installTypstIntelliSense(monaco);installEditorNavigation(monaco);installMarkdownCompletion(monaco);monaco.languages.setMonarchTokensProvider('typst',{tokenizer:{root:[[/\/\/.*$/,'comment'],[/\/\*/,'comment','@comment'],[/^\s*=+\s.*$/,'keyword'],[/"(?:[^"\\]|\\.)*"/,'string'],[/#[a-zA-Z_][\w-]*/,'keyword'],[/\b(?:let|set|show|import|include|if|else|for|in|return|true|false|none|auto)\b/,'keyword'],[/\b\d+(?:\.\d+)?(?:pt|cm|mm|em|%|fr)?/,'number'],[/[{}()[\]]/,'delimiter'],[/\$[^$]*\$/,'string'],[/\*[^*]+\*/,'strong']],comment:[[/[^/*]+/,'comment'],[/\*\//,'comment','@pop'],[/[/*]/,'comment']]}});monaco.languages.setLanguageConfiguration('typst',{wordPattern:/[A-Za-z_][\w-]*/g,comments:{lineComment:'//',blockComment:['/*','*/']},brackets:[['{','}'],['[',']'],['(',')']],autoClosingPairs:[{open:'(',close:')'},{open:'[',close:']'},{open:'{',close:'}'},{open:'"',close:'"'}],indentationRules:{increaseIndentPattern:/[\[{(]\s*$/,decreaseIndentPattern:/^\s*[\]})]/}});$('editorHost').hidden=false;$('fallback').hidden=true;editor=monaco.editor.create($('editorHost'),{automaticLayout:true,theme:document.documentElement.dataset.theme==='dark'?'vs-dark':'vs',model:null,minimap:{enabled:false},fontSize:14,tabSize:2,insertSpaces:true,wordWrap:'on',scrollBeyondLastLine:false,quickSuggestions:{other:'on',comments:'off',strings:'on'},suggestOnTriggerCharacters:true,tabCompletion:'on',snippetSuggestions:'inline',acceptSuggestionOnEnter:'on',wordBasedSuggestions:'off'});editor.onDidChangeCursorPosition(position);editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.KeyS,()=>void task(saveAll));editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Enter,()=>void task(compile));ready=true;applyEditorSettings();showEditor();},()=>status('Monaco nicht geladen; einfacher Editor aktiv',true));}controls();
 
 let identity=null;

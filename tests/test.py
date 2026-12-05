@@ -32,7 +32,7 @@ def request(p,token=None,method='GET',data=None,expect=200,raw=False,extra=None)
 def post(p,k,d=None,expect=200):return request(p,k,'POST',d,expect)
 
 def main():
- start(); assert request('/api/status',admin)['version']=='0.3.8';request('/api/status',expect=401)
+ start(); assert request('/api/status',admin)['version']=='0.4.0';request('/api/status',expect=401)
  assert request('/api/me',admin)['workspace']['id']=='privat'
  for p in ['/','/studio.js','/studio.css']:
   assert request(p,raw=True)
@@ -40,7 +40,7 @@ def main():
  def key(w,name):return post('/api/admin/keys',admin,{'name':name,'workspace':w['id']},201)
  ka=key(wa,'A');kb=key(wb,'B');kc=key(wa,'Agent A');a,b,c=[x['token'] for x in [ka,kb,kc]]
  # New font and administrator update endpoints.
- assert request('/api/admin/update/status',admin)['current']=='0.3.8'
+ assert request('/api/admin/update/status',admin)['current']=='0.4.0'
  request('/api/admin/update/status',a,expect=403)
  request('/api/admin/update/check',a,expect=403)
  request('/api/admin/update',a,'POST',{},403)
@@ -71,6 +71,21 @@ def main():
  for k in [admin,a,b]:post('/api/projects',k,{'id':'gleich'},201)
  post('/api/projects',a,{'id':'nur-a'},201)
  P='/api/projects/gleich';Q='/api/projects/nur-a'
+ catalog=request('/api/library',a);assert len(catalog['designs'])==4 and len(catalog['templates'])==7
+ cfg=request(P+'/design',a)['configuration'];assert cfg['design']['paper']=='a4'
+ assert '#show: dokument-layout' in request(P+'/file?path=main.typ',a)['source']
+ personal=post('/api/library/designs',a,{'name':'Testdesign','design':{'primary':'#123456'}},201)
+ assert any(x['id']==personal['id'] for x in request('/api/library',a)['designs']);assert not any(x['id']==personal['id'] for x in request('/api/library',b)['designs'])
+ post('/api/library/designs',a,{'name':'Global','scope':'global','design':{}},403)
+ request('/api/library/designs/'+personal['id'],b,'DELETE',expect=404)
+ saved=post('/api/library/templates',a,{'name':'Testvorlage','project':'gleich'},201)
+ assert not any(x['id']==saved['id'] for x in request('/api/library',b)['templates'])
+ request('/api/library/templates/'+saved['id']+'/zip',b,expect=404)
+ request('/api/library/templates/'+saved['id']+'/zip',a,raw=True)
+ if not mock:
+  post(P+'/compile',a)
+  assert request('/api/library/preview',a,'POST',{'templateId':'info','designId':'sachlich'},raw=True).startswith(b'\x89PNG')
+ request('/api/library/templates/'+saved['id'],a,'DELETE');request('/api/library/designs/'+personal['id'],a,'DELETE')
  assert '#import "stile.typ": *' in request(P+'/file?path=main.typ',a)['source']
  assert len(request(P+'/styles',a)['styles'])==40
  assert '#let merksatz(' in request(P+'/file?path=stile.typ',a)['source']
