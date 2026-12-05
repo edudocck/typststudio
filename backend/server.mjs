@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.6';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.3.6.1';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.6'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.3.6.1'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -221,7 +221,7 @@ async function accountBody(req){if(!/^application\/json(?:;|$)/i.test(req.header
 function cleanSmtp(d,old){
  const host=String(d.host||'').trim(),port=Number(d.port),mode=d.mode,from=emailNorm(d.from),reply=emailNorm(d.reply),baseUrl=String(d.baseUrl||'').trim().replace(/\/+$/,'');
  let url;try{url=new URL(baseUrl);}catch{throw fail(400,'Öffentliche HTTPS-Adresse erforderlich');}
- if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/'||url.port)throw fail(400,'Eigenständige HTTPS-Domain ohne Unterpfad erforderlich');
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||!['/','/typst'].includes(url.pathname)||url.port)throw fail(400,'HTTPS-Adresse mit / oder /typst erforderlich');
  if(!/^[a-z0-9.-]{1,253}$/i.test(host)||!Number.isInteger(port)||port<1||port>65535||!['tls','starttls'].includes(mode)||!validEmail(from)||reply&&!validEmail(reply))throw fail(400,'Ungültige SMTP-Konfiguration');
  const safe=(s,max)=>{if(typeof s!=='string'||s.length>max||/[\r\n\x00]/.test(s))throw fail(400,'Ungültige SMTP-Angabe');return s;};
  return {host,port,mode,from,reply,baseUrl,name:safe(d.name||'Typst Studio',100),user:safe(d.user||'',254),password:d.password?safe(d.password,1024):old?.password||''};
@@ -250,7 +250,6 @@ async function accountRoutes(req,res,r,m,identity){
  if(r==='/api/auth/login'&&m==='POST'){
   const d=await accountBody(req),email=emailNorm(d.email);limitAttempt('login:'+email);limitAttempt('login-global',60,60000);
   const u=accounts.users.find(x=>x.email===email&&x.active);const ok=await passwordMatch(d.password,u?.password);if(!u||!u.password||!ok)throw fail(401,'E-Mail-Adresse oder Kennwort falsch');
-  if(req.headers['x-forwarded-prefix']==='/typst'&&u.role!=='admin')throw fail(403,'Benutzeranmeldung nur auf eigener HTTPS-Domain');
   const raw=accountSecret(),age=d.remember?30*86400:12*3600;
   await editAccounts(s=>{const live=s.users.find(x=>x.id===u.id);if(!live?.active||live.password!==u.password)throw fail(401,'Anmeldung erneut versuchen');live.lastLogin=new Date().toISOString();s.sessions=s.sessions.filter(x=>x.expires>Date.now()).slice(-199);s.sessions.push({hash:accountHash(raw),user:u.id,expires:Date.now()+age*1000});});
   res.setHeader('Set-Cookie',cookieHeader(req,raw,d.remember?age:null));return reply(200,{ok:true});
@@ -301,15 +300,12 @@ async function accountRoutes(req,res,r,m,identity){
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/'||r==='/studio.css'||r==='/studio.js'||r.startsWith('/monaco/'))){const file=await locate(FRONT,r==='/'?'index.html':decodeURIComponent(r.slice(1)));const st=await fs.stat(file);if(!st.isFile())throw fail(404,'Nicht gefunden');const b=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':r.startsWith('/monaco/')?'public, max-age=86400':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; img-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});return res.end(b);}
- const bearer=access.authenticate(req),identity=bearer||sessionIdentity(req);
+ const bearer=access.authenticate(req),identity=req.headers.authorization?bearer:sessionIdentity(req);
  if(identity&&accountByWorkspace(identity.workspace)?.active===false&&identity.id!=='bootstrap')throw fail(403,'Konto gesperrt');
  if(identity?.account&&m!=='GET')requireBrowserOrigin(req);
- if(identity&&req.headers['x-forwarded-prefix']==='/typst'&&identity.role!=='admin')throw fail(403,'Unterpfad vorerst nur für Hauptzugang');
  if(await accountRoutes(req,res,r,m,identity))return;
  if(!identity)return json(res,401,{error:'Nicht autorisiert'});
  const workspace=identity.workspace,{root:ROOT,out:OUT}=access.paths(workspace);
- // A shared HTTPS origin is for the main administrator only.
- if(req.headers['x-forwarded-prefix']==='/typst'&&identity.role!=='admin')throw fail(403,'Unterpfad vorerst nur für Hauptzugang');
  if(r==='/api/me'&&m==='GET')return json(res,200,{name:identity.name,role:identity.role,account:!!identity.account,workspace:access.workspace(workspace),usedBytes:await access.usage(workspace)});
  if(r.startsWith('/api/admin/')){
    if(identity.role!=='admin')throw fail(403,'Nur Administrator');
