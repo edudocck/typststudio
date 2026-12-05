@@ -422,8 +422,8 @@ function cleanDesign040(input={}){
  if(!Number.isInteger(o.outlineDepth))throw fail(400,'Gliederungstiefe muss ganzzahlig sein');
  o.paper=checkDesignField040('paper',()=>dChoice040(d.paper,['a4','a5','a3','us-letter']));o.numbering=checkDesignField040('numbering',()=>dChoice040(d.numbering,['none','1.','1.1','I.']));o.headerAlign=checkDesignField040('headerAlign',()=>dChoice040(d.headerAlign,['left','center','right']));o.footerAlign=checkDesignField040('footerAlign',()=>dChoice040(d.footerAlign,['left','center','right']));o.iconSet=checkDesignField040('iconSet',()=>dChoice040(d.iconSet,['outline','color','mono','none','symbol']));o.listMarker=checkDesignField040('listMarker',()=>dChoice040(d.listMarker,['•','–','▪','○']));o.enumNumbering=checkDesignField040('enumNumbering',()=>dChoice040(d.enumNumbering,['1.','a)','(1)','I.']));
  o.header=checkDesignField040('header',()=>dText040(d.header,400));o.footer=checkDesignField040('footer',()=>dText040(d.footer,400));o.logo=checkDesignField040('logo',()=>logo040(d.logo));
- if(!Array.isArray(d.headings)||d.headings.length!==6)throw fail(400,'Sechs Überschriftenebenen erforderlich');
- o.headings=d.headings.map((h,i)=>({size:checkDesignField040('Überschrift Ebene '+(i+1)+' – Größe',()=>dNum040(h?.size,6,64)),color:checkDesignField040('Überschrift Ebene '+(i+1)+' – Farbe',()=>dColor040(h?.color)),above:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand davor',()=>dNum040(h?.above,0,36)),below:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand danach',()=>dNum040(h?.below,0,36))}));
+ if(!Array.isArray(d.headings)||![4,6].includes(d.headings.length))throw fail(400,'Vier Überschriftenebenen erforderlich (ältere Konfigurationen mit sechs Ebenen bleiben zulässig)');
+ o.headings=d.headings.map((h,i)=>({...(h?.font!==undefined?{font:checkDesignField040('Überschrift Ebene '+(i+1)+' – Schrift',()=>dText040(h.font,120).trim())}:{}),...(h?.weight!==undefined?{weight:checkDesignField040('Überschrift Ebene '+(i+1)+' – Gewicht',()=>dChoice040(h.weight,['regular','medium','bold']))}:{}),...(h?.numbering!==undefined?{numbering:checkDesignField040('Überschrift Ebene '+(i+1)+' – Nummerierung',()=>dChoice040(h.numbering,['inherit','none','1.','1.1','I.']))}:{}),size:checkDesignField040('Überschrift Ebene '+(i+1)+' – Größe',()=>dNum040(h?.size,6,64)),color:checkDesignField040('Überschrift Ebene '+(i+1)+' – Farbe',()=>dColor040(h?.color)),above:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand davor',()=>dNum040(h?.above,0,36)),below:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand danach',()=>dNum040(h?.below,0,36))}));
  return o;
 }
 function cleanVariables040(input={},defaults={}){
@@ -450,7 +450,7 @@ function layoutSource040(d){
  const footer='context [\n    #set text(size: 8pt, fill: '+c(d.captionColor)+')\n    #align('+d.footerAlign+')[#('+pattern040(d.footer)+')'+(d.showDate?' #h(6pt) #dokument.at("datum")':'')+(d.pageNumbers?' #h(6pt) #counter(page).display("1")':'')+']\n  ]';
  let code='// EduScriptStudio 0.4 – verwaltetes Dokumentlayout\n#import "variablen.typ": dokument\n#let dokument-layout(body) = {\n  set page(paper: '+q(d.paper)+', flipped: '+d.landscape+', margin: (top: '+mm(d.top)+', bottom: '+mm(d.bottom)+', left: '+mm(d.left)+', right: '+mm(d.right)+'), header: '+header+', footer: '+footer+')\n';
  code+='  set text(lang: "de", font: '+q(d.font)+', size: '+pt(d.size)+', fill: '+c(d.ink)+')\n  set par(leading: '+d.leading+'em, spacing: '+d.paragraph+'em, justify: '+d.justify+', first-line-indent: '+mm(d.indent)+')\n  set heading(numbering: '+(d.numbering==='none'?'none':q(d.numbering))+')\n';
- for(const [i,h] of d.headings.entries())code+='  show heading.where(level: '+(i+1)+'): set text(font: '+q(d.headingFont)+', size: '+pt(h.size)+', fill: '+c(h.color)+', weight: "bold")\n  show heading.where(level: '+(i+1)+'): set block(above: '+pt(h.above)+', below: '+pt(h.below)+')\n';
+ for(const [i,h] of d.headings.entries())code+='  show heading.where(level: '+(i+1)+'): set text(font: '+q(h.font||d.headingFont)+', size: '+pt(h.size)+', fill: '+c(h.color)+', weight: '+q(h.weight||'bold')+')\n  '+(h.numbering&&h.numbering!=='inherit'?'show heading.where(level: '+(i+1)+'): set heading(numbering: '+(h.numbering==='none'?'none':q(h.numbering))+')\n  ':'')+'show heading.where(level: '+(i+1)+'): set block(above: '+pt(h.above)+', below: '+pt(h.below)+')\n';
  code+='  set table(stroke: '+pt(d.tableStroke)+' + '+c(d.secondary)+', inset: '+pt(d.tableInset)+', fill: (x, y) => if y == 0 { '+c(d.tableHeader)+' } else if calc.rem(y, 2) == 0 { '+c(d.tableStripe)+' } else { white })\n';
  code+='  set list(marker: '+q(d.listMarker)+')\n  set enum(numbering: '+q(d.enumNumbering)+')\n  show figure.caption: set text(size: '+pt(d.captionSize)+', fill: '+c(d.captionColor)+')\n';
  if(d.figureStroke>0)code+='  show image: it => box(stroke: '+pt(d.figureStroke)+' + '+c(d.secondary)+', it)\n';
@@ -643,6 +643,105 @@ async function designRoutes040(req,res,r,m,identity,workspace){
 }
 // END DESIGN SYSTEM 040
 
+
+// BEGIN TYPOGRAPHY 041
+const projectHistory041=new Map(),historyMax041=8*1024*1024;
+const historyKey041=(w,id)=>w+':'+id;
+const equal041=(a,b)=>a===null?b===null:b!==null&&a.equals(b);
+function hist041(w,id){return projectHistory041.get(historyKey041(w,id))||{undo:[],redo:[]};}
+function histSummary041(w,id){const h=hist041(w,id);return {undo:h.undo.map(e=>e.label),redo:h.redo.map(e=>e.label)};}
+async function capture041(p,names){const map=new Map();let total=0;for(const name of new Set(names)){const value=await readOptional040(p,name);total+=value?.length||0;if(total>historyMax041/2)throw fail(413,'Änderung zu groß für die sichere Undo-Historie');map.set(name,value);}return map;}
+function record041(w,id,before,after,label){
+ for(const [name,value] of before)if(equal041(value,after.get(name))){before.delete(name);after.delete(name);}
+ if(!before.size)return;
+ const key=historyKey041(w,id),h=hist041(w,id);h.redo=[];h.undo.push({before,after,label});projectHistory041.delete(key);projectHistory041.set(key,h);
+ const size=()=>[...projectHistory041.values()].reduce((n,v)=>n+[...v.undo,...v.redo].reduce((x,e)=>x+[...e.before.values(),...e.after.values()].reduce((a,b)=>a+(b?.length||0),0),0),0);
+ while(h.undo.length>20)h.undo.shift();
+ while(size()>historyMax041||projectHistory041.size>50){const k=projectHistory041.keys().next().value,old=projectHistory041.get(k);if(old.undo.length>1)old.undo.shift();else projectHistory041.delete(k);}
+}
+async function tracked041(p,w,id,names,label,fn){const before=await capture041(p,names);const result=await fn();const after=await capture041(p,names);record041(w,id,before,after,label);return result;}
+async function commit041(p,w,OUT,id,next){
+ const backup=await capture041(p,Object.keys(next));let delta=0,total=0;
+ for(const [name,value] of Object.entries(next)){total+=value===null?0:Buffer.byteLength(value);delta+=(value===null?0:Buffer.byteLength(value))-(backup.get(name)?.length||0);}
+ if(total>historyMax041/2)throw fail(413,'Änderung zu groß für sichere Undo-Historie');
+ await quota(p,delta);await access.quota(w,delta);
+ const changed=[];try{for(const [name,value] of Object.entries(next)){const dest=await locate(p,name,true);if(value===null){if(backup.get(name))await fs.rm(dest);}else await atomic(dest,value);changed.push(name);}}catch(e){for(const name of changed.reverse()){const dest=await locate(p,name,true),value=backup.get(name);if(value===null)await fs.rm(dest,{force:true});else await atomic(dest,value);}throw e;}
+ await invalidate(OUT,id);return backup;
+}
+async function historyStep041(p,w,OUT,id,dir){
+ if(!['undo','redo'].includes(dir))throw fail(400,'Ungültige Historienaktion');const h=hist041(w,id),from=h[dir],to=h[dir==='undo'?'redo':'undo'],e=from.at(-1);if(!e)throw fail(409,'Keine weitere Änderung vorhanden');
+ const expected=dir==='undo'?e.after:e.before,target=dir==='undo'?e.before:e.after,current=await capture041(p,[...expected.keys()]);
+ for(const [name,value] of expected)if(!equal041(value,current.get(name)))throw fail(409,'Undo-Konflikt: '+name+' wurde nachträglich geändert. Diese Änderung wird nicht überschrieben.');
+ await commit041(p,w,OUT,id,Object.fromEntries(target));from.pop();to.push(e);
+ return {label:e.label,files:[...target.keys()],...histSummary041(w,id)};
+}
+function maskTypst041(s){
+ let out='',i=0;const blank=x=>x.replace(/[^\n\r]/g,' ');
+ while(i<s.length){
+  if(s.startsWith('//',i)){let end=s.indexOf('\n',i);if(end<0)end=s.length;out+=blank(s.slice(i,end));i=end;continue;}
+  if(s.startsWith('/*',i)){let end=i+2,depth=1;while(end<s.length&&depth){if(s.startsWith('/*',end)){depth++;end+=2;}else if(s.startsWith('*/',end)){depth--;end+=2;}else end++;}out+=blank(s.slice(i,end));i=end;continue;}
+  if(s[i]==='"'){let end=i+1;while(end<s.length){if(s[end]==='\\'){end+=2;continue;}if(s[end++]==='"')break;}end=Math.min(end,s.length);out+=blank(s.slice(i,end));i=end;continue;}
+  if(s[i]==='\x60'){let n=1;while(s[i+n]==='\x60')n++;let end=s.indexOf('\x60'.repeat(n),i+n);end=end<0?s.length:end+n;out+=blank(s.slice(i,end));i=end;continue;}
+  out+=s[i++];
+ }return out;
+}
+// Static font arguments in text(...) calls, preserving all other formatting and comments.
+function fontRewrite041(source,bodyFont,headingFont,oldFont=null){
+ const mask=maskTypst041(source),edits=[],warnings=[];const re=/\btext\s*\(/g;
+ for(const match of mask.matchAll(re)){
+  const start=match.index+match[0].length,at=match.index;
+  if(at>0&&/[\w.-]/.test(mask[at-1]))continue;
+  const lineStart=mask.lastIndexOf('\n',at-1)+1,prefix=mask.slice(lineStart,at);
+  const target=oldFont!==null?bodyFont:/\bshow\s+heading\b/.test(prefix)?headingFont:bodyFont;
+  let depth=0,stop=start;for(;stop<mask.length;stop++){const c=mask[stop];if('([{'.includes(c))depth++;else if(')]}'.includes(c)){if(depth===0)break;depth--;}}
+  let depth2=0;for(let i=start;i<stop;i++){const c=mask[i];if('([{'.includes(c)){depth2++;continue;}if(')]}'.includes(c)){depth2--;continue;}if(depth2!==0)continue;
+   const m=mask.slice(i,stop).match(/^font\s*:/);if(!m||i>start&&/[\w-]/.test(mask[i-1]))continue;
+   let pos=i+m[0].length;while(/\s/.test(source[pos]||'')&&pos<stop)pos++;
+   const literal=source.slice(pos,stop).match(/^"(?:[^"\\]|\\.)*"/);
+   if(literal){let name;try{name=JSON.parse(literal[0]);}catch{warnings.push(source.slice(0,pos).split('\n').length);break;}
+    const rest=mask.slice(pos+literal[0].length,stop).trimStart();if(rest&&!rest.startsWith(',')){warnings.push(source.slice(0,pos).split('\n').length);break;}
+    if(oldFont===null||name===oldFont)if(name!==target)edits.push({start:pos,end:pos+literal[0].length,value:JSON.stringify(target)});
+   }else warnings.push(source.slice(0,pos).split('\n').length);
+   break;
+  }
+ }
+ let out=source;for(const e of edits.sort((a,b)=>b.start-a.start))out=out.slice(0,e.start)+e.value+out.slice(e.end);
+ return {source:out,count:edits.length,warnings:[...new Set(warnings)]};
+}
+async function applyTypography041(p,w,OUT,id,d){
+ const catalog=await fonts.catalog(w),available=new Set(catalog.map(x=>x.name)),old=await readDesign040(p),design=cleanDesign040(old?.design||{}),v=cleanVariables040(old?.variables||{titel:id});
+ for(const key of ['bodyFont','headingFont'])if(d[key]!==undefined&&!available.has(d[key]))throw fail(400,(key==='bodyFont'?'Grundschrift':'Überschriftenschrift')+': Schrift nicht installiert');
+ if(d.bodyFont!==undefined)design.font=d.bodyFont;if(d.headingFont!==undefined){design.headingFont=d.headingFont;design.headings=design.headings.map(h=>({...h,font:d.headingFont}));}
+ if(d.size!==undefined)design.size=dNum040(d.size,6,36);
+ const main=await mainFile(p);if(!main)throw fail(409,'Keine Hauptdatei');
+ const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&!['layout.typ','variablen.typ','stile.typ'].includes(e.path));
+ if(files.length>100)throw fail(413,'Maximal 100 Typst-Dateien pro Schriftwechsel');
+ const names=[...designFiles040,'stile.typ','stile.json',main,...(d.force?files.map(f=>f.path):[])];
+ const before=await capture041(p,names),changes={},warnings=[];let count=0;
+ if(d.force)for(const f of files){const original=before.get(f.path)?.toString('utf8')||'',r=fontRewrite041(original,design.font,design.headingFont);count+=r.count;for(const line of r.warnings)warnings.push(f.path+':'+line);if(r.source!==original)changes[f.path]=r.source;}
+ const prevStyles=await readStyles(p);
+ try{
+  await applyDesign040(p,w,OUT,id,design,v,false);
+  // Preserve layout import appended by applyDesign for legacy main files.
+  if(changes[main]!==undefined){const prefix=layoutPrefix040(main);if(!changes[main].includes(prefix))changes[main]=prefix+'\n'+changes[main];}
+  if(d.boxes!==false&&d.bodyFont!==undefined){if(prevStyles.custom)throw fail(409,'Individuelle Stilbibliothek – bitte Box-Schriftoption deaktivieren');await saveStyles(p,w,OUT,id,cleanLibrary(prevStyles.styles.map(s=>({...s,font:design.font}))));}
+  if(Object.keys(changes).length)await commit041(p,w,OUT,id,changes);
+  const after=await capture041(p,names);record041(w,id,before,after,'Dokumenttypografie');
+ }catch(e){try{await commit041(p,w,OUT,id,Object.fromEntries(before));}catch(rollback){throw fail(500,'Typografie-Änderung fehlgeschlagen; Wiederherstellung nicht vollständig: '+rollback.message);}throw e;}
+ return {configuration:await readDesign040(p),changed:count,warnings:warnings.slice(0,100),history:histSummary041(w,id)};
+}
+async function fontThumb041(w,name){
+ if(!name||name.length>200||!(await fonts.catalog(w)).some(x=>x.name===name))throw fail(400,'Schrift nicht installiert');
+ const compiler=(await run(path.join(BASE,'bin/typst'),['--version'])).stdout.trim(),hash=crypto.createHash('sha256').update('font041:'+compiler+':'+w+':'+await fonts.fingerprint(w)+':'+name).digest('hex'),cache=path.join(BASE,'cache'),dest=path.join(cache,'font041-'+hash+'.png');
+ if(await exists(dest))return readBinary(dest);
+ const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Speicherreserve unterschritten');
+ const dir=await fs.mkdtemp(path.join(cache,'font041-'));
+ try{const source=path.join(dir,'sample.typ'),pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');await atomic(source,'#set page(width: 11cm, height: 1.65cm, margin: 2mm, fill: white)\n#set text(font: '+JSON.stringify(name)+', size: 12pt, fill: black)\n#text('+JSON.stringify(name)+')\n#linebreak()\n#text(size: 9pt)[Aa Bb Cc ÄÖÜ ß 0123456789]');await run(path.join(BASE,'bin/typst'),['compile','--root',dir,...fonts.args(w),source,pdf],dir);await run('/usr/bin/pdftoppm',['-scale-to','440','-png','-singlefile',pdf,png.slice(0,-4)],dir);const bytes=await fs.readFile(png);await atomic(dest,bytes);
+ const entries=[];for(const e of await fs.readdir(cache))if(/^font041-[a-f0-9]{64}\.png$/.test(e)){const f=path.join(cache,e);entries.push({f,time:(await fs.stat(f)).mtimeMs});}entries.sort((a,b)=>b.time-a.time);for(const item of entries.slice(240))await fs.rm(item.f,{force:true});return bytes;
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+// END TYPOGRAPHY 041
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/brand-logo.webp'||r==='/favicon.webp'))return sendBinary(res,Buffer.from(r==='/brand-logo.webp'?brandLogo038:brandFavicon038,'base64'),'image/webp');
@@ -674,19 +773,26 @@ const server=http.createServer(async(req,res)=>{try{
  }
  if(r==='/api/status'&&m==='GET')return json(res,200,{application:'EduScriptStudio',version:VERSION,typst:(await run(path.join(BASE,'bin/typst'),['--version'])).stdout.trim(),busy});
  if(r==='/api/fonts'&&m==='GET')return await locked(async()=>{await fonts.ensure(workspace);return json(res,200,{fonts:(await run(path.join(BASE,'bin/typst'),['fonts',...fonts.args(workspace)])).stdout.trim().split('\n')});});
+ if(r==='/api/font-catalog'&&m==='GET')return await locked(async()=>json(res,200,{fonts:await fonts.catalog(workspace)}));
+ if(r==='/api/font-thumbnail'&&m==='GET')return await locked(async()=>sendBinary(res,await fontThumb041(workspace,u.searchParams.get('font')),'image/png'));
+ if(r==='/api/font-category'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await fonts.setCategory(workspace,identity.role,d)));}
+ if(r==='/api/font-migrate'&&m==='POST')return await locked(async()=>json(res,200,await fonts.migrate(workspace,identity.role)));
  if(r==='/api/font-files'&&m==='GET')return await locked(async()=>json(res,200,{files:await fonts.list(workspace)}));
  if(r==='/api/font-files'&&['POST','DELETE'].includes(m)){const d=await body(req);return await locked(async()=>json(res,m==='POST'?201:200,m==='POST'?await fonts.upload(workspace,identity.role,d,decode):await fonts.remove(workspace,identity.role,d)));}
  if(r==='/api/font-sample'&&m==='GET')return await locked(async()=>{const font=u.searchParams.get('font'),sample=u.searchParams.get('text')??'Franz jagt im komplett verwahrlosten Taxi quer durch Bayern. Aa ÄÖÜ ß 0123456789';if(sample.length>300||/[\x00-\x08\x0b-\x1f]/.test(sample))throw fail(400,'Ungültiger Vorschautext');await fonts.ensure(workspace);if(!font||font.length>200||/[\x00-\x1f]/.test(font))throw fail(400,'Ungültige Schrift');const dir=await fs.mkdtemp(path.join(BASE,'cache','font-'));let bytes;try{const f=path.join(dir,'sample.typ'),pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');await fs.writeFile(f,'#set page(width: 14cm, height: 3cm, margin: 0.4cm)\n#set text(font: '+JSON.stringify(font)+', size: 15pt)\n#text('+JSON.stringify(sample)+')');await run(path.join(BASE,'bin/typst'),['compile','--root',dir,...fonts.args(workspace),f,pdf],dir);await run('/usr/bin/pdftoppm',['-scale-to','800','-png','-singlefile',pdf,png.slice(0,-4)],dir);bytes=await readBinary(png);}finally{await fs.rm(dir,{recursive:true,force:true});}return sendBinary(res,bytes,'image/png');});
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
- if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{await createProject040(p,workspace,OUT,id,d);await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await quota(p,0);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
- const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page|design))?$/);
+ if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});projectHistory041.delete(historyKey041(workspace,id));try{await createProject040(p,workspace,OUT,id,d);await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await quota(p,0);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
+ const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page|design|typography|history))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
+ if(action==='history'&&m==='GET')return json(res,200,histSummary041(workspace,id));
+ if(action==='history'&&m==='POST'){const d=await body(req);return await locked(async()=>json(res,200,await historyStep041(p,workspace,OUT,id,d.direction)));}
+ if(action==='typography'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await applyTypography041(p,workspace,OUT,id,d)));}
  if(action==='design'&&m==='GET')return json(res,200,{configuration:await readDesign040(p)});
- if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles===true||d.applyStyles!==false&&(d.design!==undefined||d.designId!==undefined)));});}
+ if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});const main=await mainFile(p);if(!main)throw fail(409,'Keine Hauptdatei');return json(res,200,await tracked041(p,workspace,id,[...designFiles040,'stile.typ','stile.json',main],'Dokumentdesign / Variablen',()=>applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles===true||d.applyStyles!==false&&(d.design!==undefined||d.designId!==undefined))));});}
  if(action==='styles'&&m==='GET'){await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
- if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles))));}
+ if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await tracked041(p,workspace,id,['stile.typ','stile.json'],'Logische Stile',()=>saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles)))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});
  if(action==='media'&&m==='GET')return await locked(async()=>{const info=await mediaIndex(p);return json(res,200,{...info,workspaceBytes:await access.usage(workspace),workspaceLimit:access.workspace(workspace).limitMiB*1024**2,projectLimit:MAXPROJECT});});
  if(action==='media'&&m==='POST'){
