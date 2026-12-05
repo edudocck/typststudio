@@ -29,7 +29,7 @@ async function safeTree(p){for(const e of await fs.readdir(p,{withFileTypes:true
 async function meta(p){try{return JSON.parse(await fs.readFile(path.join(p,'.studio.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return {};throw e;}}
 async function atomic(p,data){const tmp=path.join(path.dirname(p),'.tmp-'+crypto.randomUUID());try{await fs.writeFile(tmp,data,{mode:0o640,flag:'wx'});await fs.rename(tmp,p);}finally{await fs.rm(tmp,{force:true});}}
 async function saveMeta(p,m){await atomic(path.join(p,'.studio.json'),JSON.stringify(m));}
-async function mainFile(p){const m=await meta(p);const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&e.path!==styleCodeName);return files.some(e=>e.path===m.main)?m.main:files.find(e=>e.path==='main.typ')?.path||files[0]?.path||null;}
+async function mainFile(p){const m=await meta(p);const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&e.path!==styleCodeName&&!['layout.typ','variablen.typ'].includes(e.path));return files.some(e=>e.path===m.main)?m.main:files.find(e=>e.path==='main.typ')?.path||files[0]?.path||null;}
 async function invalidate(OUT,id){await fs.rm(path.join(OUT,id),{recursive:true,force:true});}
 async function run(program,args,cwd=BASE){return exec(program,args,{cwd,env:{PATH:'/usr/bin:/bin',HOME:BASE,XDG_CACHE_HOME:path.join(BASE,'cache'),LANG:'C.UTF-8'},timeout:30000,killSignal:'SIGKILL',maxBuffer:1024*1024});}
 async function body(req){let n=0,parts=[];for await(const b of req){n+=b.length;if(n>MAX*1.4)throw fail(413,'Anfrage zu groß');parts.push(b);}try{const d=JSON.parse(Buffer.concat(parts).toString('utf8'));if(!d||typeof d!=='object'||Array.isArray(d))throw Error();return d;}catch{throw fail(400,'Ungültiges JSON');}}
@@ -116,7 +116,7 @@ async function mediaIndex(p){
   const hash=crypto.createHash('sha256').update(await fs.readFile(await locate(p,e.path))).digest('hex');
   e.sha256=hash;e.kind=mediaKind(e.path);if(!hashes.has(hash))hashes.set(hash,[]);hashes.get(hash).push(e.path);
  }
- const media=files.filter(e=>e.sha256&&e.path!==styleConfigName).map(e=>({...e,references:refs.get(e.path)||[],duplicateCount:hashes.get(e.sha256).length-1,duplicates:hashes.get(e.sha256).filter(x=>x!==e.path).slice(0,20)}));
+ const media=files.filter(e=>e.sha256&&e.path!==styleConfigName&&e.path!=='design.json').map(e=>({...e,references:refs.get(e.path)||[],duplicateCount:hashes.get(e.sha256).length-1,duplicates:hashes.get(e.sha256).filter(x=>x!==e.path).slice(0,20)}));
  const categories={image:0,pdf:0,data:0,text:0,other:0};for(const e of files)categories[mediaKind(e.path)]+=e.size;
  return {files:media,folders:entries.filter(e=>e.type==='folder').map(e=>e.path),projectBytes:files.reduce((n,e)=>n+e.size,0),categories,duplicateGroups:[...hashes.values()].filter(x=>x.length>1)};
 }
@@ -379,6 +379,249 @@ async function aboutVersions038(){
  try{return await aboutPromise038;}finally{aboutPromise038=null;}
 }
 
+
+// BEGIN DESIGN SYSTEM 040
+const builtinTemplates040=[
+ {id:'empty',name:'Leeres Dokument',description:'Freier Inhalt, ohne vorgegebene Gliederung'},
+ {id:'worksheet',name:'Arbeitsblatt',description:'Ausgangssituation, Arbeitsaufträge und Antwortfelder'},
+ {id:'info',name:'Informationsblatt',description:'Fachtext, Definition, Beispiel und Merksatz'},
+ {id:'exam',name:'Klassenarbeit',description:'Aufgaben, Punkte und getrennte Musterlösungen'},
+ {id:'book',name:'Arbeitsheft / Lehrbuch',description:'Kapiteldateien, Deckblatt und Inhaltsverzeichnis'},
+ {id:'letter',name:'Geschäftsbrief',description:'Absender, Empfänger, Betreff und Brieftext'},
+ {id:'report',name:'Bericht',description:'Deckblatt, Inhaltsverzeichnis, Ergebnisse und Quellen'}
+];
+const standardDesign040={paper:'a4',landscape:false,top:21,bottom:19,left:21,right:17,font:'Libertinus Sans',size:11,leading:.55,paragraph:.65,indent:0,justify:false,headingFont:'Libertinus Sans',headings:[22,16,13,12,11,10].map((size,i)=>({size,color:'#263746',above:i===0?10:7,below:5})),numbering:'none',primary:'#263746',secondary:'#3275ae',accent:'#287D85',background:'#eef4f7',ink:'#222222',header:'{institution} · {bildungsgang} · {lernfeld}',headerAlign:'left',headerLine:true,footer:'{titel}',footerAlign:'center',pageNumbers:true,showDate:false,logo:'',logoHeight:12,tableStroke:.5,tableHeader:'#eaf2f8',tableStripe:'#f6f8fa',tableInset:5,captionSize:9,captionColor:'#52646b',figureStroke:0,listMarker:'•',enumNumbering:'1.',outlineDepth:3,outlineSize:10,coverTitleSize:30,boxRadius:4,boxStroke:.8,boxPadding:8,boxSpacing:6,boxSize:10,iconSet:'outline'};
+const designPresets040=[
+ {id:'sachlich',name:'Sachlich',description:'Klar, petrol und blau',design:standardDesign040},
+ {id:'modern',name:'Modern',description:'Violett, großzügig, farbige Icons',design:{...standardDesign040,primary:'#42336d',secondary:'#6246a5',accent:'#a35a19',background:'#f1edf9',tableHeader:'#eae3f5',tableStripe:'#f7f4fb',captionColor:'#6246a5',headings:[26,19,15,13,12,11].map((size,i)=>({size,color:i===0?'#42336d':'#6246a5',above:12,below:6})),leading:.65,paragraph:.8,boxRadius:8,iconSet:'color'}},
+ {id:'kopiervorlage',name:'Kopiervorlage',description:'Schwarz-weiß, kompakt, druckfreundlich',design:{...standardDesign040,font:'Libertinus Serif',headingFont:'Libertinus Sans',primary:'#222222',secondary:'#333333',accent:'#555555',background:'#ffffff',tableHeader:'#eeeeee',tableStripe:'#ffffff',captionColor:'#444444',headings:[19,15,12,11,11,10].map(size=>({size,color:'#222222',above:7,below:4})),leading:.4,paragraph:.45,boxRadius:0,boxStroke:.65,boxPadding:6,iconSet:'mono'}},
+ {id:'natuerlich',name:'Natürlich',description:'Grün, warm und serifenbetont',design:{...standardDesign040,font:'Libertinus Serif',headingFont:'Libertinus Sans',primary:'#365c45',secondary:'#497456',accent:'#8b6837',background:'#edf3e9',tableHeader:'#e4ecde',tableStripe:'#f7f9f4',captionColor:'#526c57',headings:[24,18,14,12,11,10].map(size=>({size,color:'#365c45',above:10,below:5})),boxRadius:5,iconSet:'outline'}}
+];
+const designFiles040=['layout.typ','variablen.typ','design.json','design-logo.png'];
+const variableFields040=['titel','untertitel','institution','bildungsgang','lernfeld','klasse','autor','datum','absender','empfaenger','betreff'];
+const dText040=(v,max=500)=>{if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b-\x1f\x7f]/.test(v))throw fail(400,'Ungültiger Textwert');return v;};
+const dColor040=v=>{if(typeof v!=='string'||!/^#[0-9a-f]{6}$/i.test(v))throw fail(400,'Ungültige Farbe');return v.toLowerCase();};
+const dNum040=(v,min,max)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw fail(400,'Ungültiger Zahlenwert');return v;};
+const dChoice040=(v,opts)=>{if(!opts.includes(v))throw fail(400,'Ungültige Auswahl');return v;};
+const dBool040=v=>{if(typeof v!=='boolean')throw fail(400,'Ungültiger Schalter');return v;};
+function logo040(v){
+ if(v==='')return '';
+ if(typeof v!=='string'||v.length>350000||!(/^[A-Za-z0-9+/]*={0,2}$/.test(v)))throw fail(400,'Logo: PNG bis 256 KiB');
+ const bytes=Buffer.from(v,'base64');if(bytes.length<33||bytes.length>256*1024||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.toString('ascii',12,16)!=='IHDR'||bytes.readUInt32BE(16)<1||bytes.readUInt32BE(20)<1||bytes.readUInt32BE(16)>3000||bytes.readUInt32BE(20)>3000)throw fail(400,'Logo: gültiges PNG bis 3000 × 3000 Pixel erforderlich');
+ return bytes.toString('base64');
+}
+function cleanDesign040(input={}){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw fail(400,'Ungültiges Design');
+ const d={...standardDesign040,...input},o={};
+ for(const k of ['font','headingFont']){o[k]=dText040(d[k],120).trim();if(!o[k])throw fail(400,'Schriftfamilie erforderlich');}
+ for(const k of ['primary','secondary','accent','background','ink','tableHeader','tableStripe','captionColor'])o[k]=dColor040(d[k]);
+ for(const k of ['landscape','justify','headerLine','pageNumbers','showDate'])o[k]=dBool040(d[k]);
+ for(const [k,min,max] of [['top',8,60],['bottom',8,60],['left',5,60],['right',5,60],['size',6,36],['leading',.15,2],['paragraph',0,3],['indent',0,20],['logoHeight',4,28],['tableStroke',0,4],['tableInset',0,24],['captionSize',6,20],['figureStroke',0,4],['outlineDepth',1,6],['outlineSize',6,24],['coverTitleSize',16,64],['boxRadius',0,24],['boxStroke',0,5],['boxPadding',0,36],['boxSpacing',0,36],['boxSize',6,36]])o[k]=dNum040(d[k],min,max);
+ if(!Number.isInteger(o.outlineDepth))throw fail(400,'Gliederungstiefe muss ganzzahlig sein');
+ o.paper=dChoice040(d.paper,['a4','a5','a3','us-letter']);o.numbering=dChoice040(d.numbering,['none','1.','1.1','I.']);o.headerAlign=dChoice040(d.headerAlign,['left','center','right']);o.footerAlign=dChoice040(d.footerAlign,['left','center','right']);o.iconSet=dChoice040(d.iconSet,['outline','color','mono','none','symbol']);o.listMarker=dChoice040(d.listMarker,['•','–','▪','○']);o.enumNumbering=dChoice040(d.enumNumbering,['1.','a)','(1)','I.']);
+ o.header=dText040(d.header,400);o.footer=dText040(d.footer,400);o.logo=logo040(d.logo);
+ if(!Array.isArray(d.headings)||d.headings.length!==6)throw fail(400,'Sechs Überschriftenebenen erforderlich');
+ o.headings=d.headings.map(h=>({size:dNum040(h?.size,6,64),color:dColor040(h?.color),above:dNum040(h?.above,0,36),below:dNum040(h?.below,0,36)}));
+ return o;
+}
+function cleanVariables040(input={},defaults={}){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw fail(400,'Ungültige Dokumentvariablen');
+ const o=Object.create(null),d={...defaults,...input};
+ for(const k of variableFields040)o[k]=dText040(d[k]??'',k==='empfaenger'||k==='absender'?1000:300);
+ for(const k of ['namensfeld','deckblatt','inhaltsverzeichnis'])o[k]=dBool040(d[k]??false);
+ const extra=Object.keys(d).filter(k=>!Object.hasOwn(o,k));if(extra.length>24)throw fail(400,'Maximal 24 eigene Variablen');
+ for(const k of extra){if(!/^[a-z][a-z0-9_-]{0,39}$/.test(k)||['constructor','prototype','__proto__'].includes(k))throw fail(400,'Ungültiger Variablenname: '+k);o[k]=dText040(d[k],500);}
+ return o;
+}
+function typString040(s){return JSON.stringify(s).replace(/\u2028|\u2029/g,' ');}
+function variablesSource040(v){
+ return '// EduScriptStudio 0.4 – verwaltete Dokumentvariablen\n#let dokument = {\n  let d = (:)\n'+Object.entries(v).map(([k,val])=>'  d.insert('+typString040(k)+', '+(typeof val==='boolean'?val:typString040(val))+')').join('\n')+'\n  d\n}\n';
+}
+function pattern040(s){
+ const parts=[];let last=0;
+ for(const m of s.matchAll(/\{([a-z][a-z0-9_-]{0,39})\}/g)){if(m.index>last)parts.push(typString040(s.slice(last,m.index)));parts.push('str(dokument.at('+typString040(m[1])+', default: ""))');last=m.index+m[0].length;}
+ if(last<s.length)parts.push(typString040(s.slice(last)));return parts.join(' + ')||'""';
+}
+function layoutSource040(d){
+ const q=typString040,c=x=>'rgb('+q(x)+')',pt=x=>x+'pt',mm=x=>x+'mm';
+ const header='[\n    #set text(size: 8pt, fill: '+c(d.captionColor)+')\n    #align('+d.headerAlign+')[ '+(d.logo?'#box(baseline: 20%)[#image("design-logo.png", height: '+mm(d.logoHeight)+')] #h(4pt) ':'')+'#('+pattern040(d.header)+') ]\n'+(d.headerLine?'    #v(1mm)\n    #line(length: 100%, stroke: .6pt + '+c(d.accent)+')\n':'')+'  ]';
+ const footer='context [\n    #set text(size: 8pt, fill: '+c(d.captionColor)+')\n    #align('+d.footerAlign+')[#('+pattern040(d.footer)+')'+(d.showDate?' #h(6pt) #dokument.at("datum")':'')+(d.pageNumbers?' #h(6pt) #counter(page).display("1")':'')+']\n  ]';
+ let code='// EduScriptStudio 0.4 – verwaltetes Dokumentlayout\n#import "variablen.typ": dokument\n#let dokument-layout(body) = {\n  set page(paper: '+q(d.paper)+', flipped: '+d.landscape+', margin: (top: '+mm(d.top)+', bottom: '+mm(d.bottom)+', left: '+mm(d.left)+', right: '+mm(d.right)+'), header: '+header+', footer: '+footer+')\n';
+ code+='  set text(lang: "de", font: '+q(d.font)+', size: '+pt(d.size)+', fill: '+c(d.ink)+')\n  set par(leading: '+d.leading+'em, spacing: '+d.paragraph+'em, justify: '+d.justify+', first-line-indent: '+mm(d.indent)+')\n  set heading(numbering: '+(d.numbering==='none'?'none':q(d.numbering))+')\n';
+ for(const [i,h] of d.headings.entries())code+='  show heading.where(level: '+(i+1)+'): set text(font: '+q(d.headingFont)+', size: '+pt(h.size)+', fill: '+c(h.color)+', weight: "bold")\n  show heading.where(level: '+(i+1)+'): set block(above: '+pt(h.above)+', below: '+pt(h.below)+')\n';
+ code+='  set table(stroke: '+pt(d.tableStroke)+' + '+c(d.secondary)+', inset: '+pt(d.tableInset)+', fill: (x, y) => if y == 0 { '+c(d.tableHeader)+' } else if calc.rem(y, 2) == 0 { '+c(d.tableStripe)+' } else { white })\n';
+ code+='  set list(marker: '+q(d.listMarker)+')\n  set enum(numbering: '+q(d.enumNumbering)+')\n  show figure.caption: set text(size: '+pt(d.captionSize)+', fill: '+c(d.captionColor)+')\n';
+ if(d.figureStroke>0)code+='  show image: it => box(stroke: '+pt(d.figureStroke)+' + '+c(d.secondary)+', it)\n';
+ code+='  set outline(depth: '+d.outlineDepth+')\n  show outline.entry: set text(size: '+pt(d.outlineSize)+')\n  body\n}\n';
+ code+='#let dokument-titel() = text(font: '+q(d.headingFont)+', size: '+pt(d.headings[0].size)+', weight: "bold", fill: '+c(d.primary)+', dokument.at("titel"))\n';
+ code+='#let dokument-vorspann() = {\n  if dokument.at("deckblatt") {\n    align(center)[#v(20mm)'+(d.logo?' #image("design-logo.png", height: 24mm) #v(8mm)':'')+' #text(font: '+q(d.headingFont)+', size: '+pt(d.coverTitleSize)+', fill: '+c(d.primary)+', weight: "bold", dokument.at("titel")) #v(5mm) #dokument.at("untertitel") #v(12mm) #dokument.at("institution") #linebreak() #dokument.at("autor") #linebreak() #dokument.at("datum")]\n    pagebreak()\n  } else {\n    dokument-titel()\n    v(3mm)\n    if dokument.at("untertitel") != "" { text(dokument.at("untertitel")); v(3mm) }\n  }\n  if dokument.at("namensfeld") { [Name: #line(length: 45%) #h(8pt) Klasse: #dokument.at("klasse")]; v(4mm) }\n  if dokument.at("inhaltsverzeichnis") { outline(title: [Inhaltsverzeichnis]); pagebreak() }\n}\n';
+ return code;
+}
+function designStyles040(styles,d){
+ return cleanLibrary(styles.map(s=>({...s,accent:s.group==='Aufgaben'?d.accent:s.teacher?d.primary:d.secondary,background:d.background,color:d.ink,font:d.font,size:d.boxSize,radius:d.boxRadius,stroke:d.boxStroke,padding:d.boxPadding,spacing:d.boxSpacing,iconSet:d.iconSet,showIcon:d.iconSet!=='none'})));
+}
+function relativeImport040(main,target){return '../'.repeat(main.split('/').length-1)+target;}
+function layoutPrefix040(main){return '// eduscriptstudio:layout-start\n#import '+typString040(relativeImport040(main,'layout.typ'))+': dokument-layout, dokument-vorspann\n#import '+typString040(relativeImport040(main,'variablen.typ'))+': dokument\n#show: dokument-layout\n// eduscriptstudio:layout-end\n';}
+function templateVariables040(id){return {titel:'Neues Dokument',namensfeld:['worksheet','exam'].includes(id),deckblatt:['book','report'].includes(id),inhaltsverzeichnis:['book','report'].includes(id)};}
+function templateContent040(id){
+ const pre=layoutPrefix040('main.typ')+'#import "stile.typ": *\n\n#dokument-vorspann()\n\n';
+ const parts={
+ empty:'= Einleitung\n\n',
+ worksheet:'#ausgangssituation[Beschreiben Sie die Ausgangssituation.]\n#arbeitsauftrag[Bearbeiten Sie die folgende Aufgabe.]\n#antwortfeld(zeilen: 5)[]\n',
+ info:'= Fachinformationen\n\n#definition[Hier steht eine Definition.]\n#beispiel[Hier steht ein Beispiel.]\n#merksatz[Hier steht die zentrale Erkenntnis.]\n',
+ exam:'#hinweis[Bearbeiten Sie die Aufgaben.]\n#pruefungsaufgabe(punkte: 5)[Hier steht die erste Aufgabe.]\n#antwortfeld(zeilen: 5)[]\n#musterloesung[Hier steht die Musterlösung.]\n\nGesamtpunktzahl: #studio-gesamtpunkte()\n',
+ book:'#include "kapitel/01-einstieg.typ"\n',
+ letter:'#dokument.at("absender")\n#v(8mm)\n#dokument.at("empfaenger")\n#v(10mm)\n#align(right)[#dokument.at("datum")]\n#v(6mm)\n#strong(dokument.at("betreff"))\n#v(5mm)\nSehr geehrte Damen und Herren,\n\nhier steht der Brieftext.\n\nMit freundlichen Grüßen\n\n#dokument.at("autor")\n',
+ report:'= Ausgangslage\n\n= Ergebnisse\n\n= Fazit\n\n= Quellen\n'
+ };
+ if(!Object.hasOwn(parts,id))throw fail(400,'Unbekannte Dokumentvorlage');
+ const files={'main.typ':pre+parts[id]};
+ if(id==='book')files['kapitel/01-einstieg.typ']='#import "../stile.typ": *\n= Einführung\n\n#lernziel[Hier stehen die Lernziele des Kapitels.]\n';
+ return files;
+}
+function newDesignFiles040(d,v,styles){
+ const out={'layout.typ':layoutSource040(d),'variablen.typ':variablesSource040(v),'design.json':JSON.stringify({version:1,design:d,variables:v},null,2)+'\n','stile.typ':styleSource(styles),'stile.json':JSON.stringify({version:1,styles},null,2)+'\n'};
+ if(d.logo)out['design-logo.png']=Buffer.from(d.logo,'base64');
+ return out;
+}
+async function readDesign040(p){
+ const f=await locate(p,'design.json',true);if(!await exists(f))return null;
+ const st=await fs.stat(f);if(!st.isFile()||st.size>600000)throw fail(400,'Ungültige Designkonfiguration');
+ const data=JSON.parse(await fs.readFile(f,'utf8'));if(data.version!==1)throw fail(400,'Unbekannte Designversion');
+ return {version:1,design:cleanDesign040(data.design),variables:cleanVariables040(data.variables)};
+}
+async function readOptional040(p,name){const f=await locate(p,name,true);if(!await exists(f))return null;const st=await fs.stat(f);if(!st.isFile()||st.size>2*1024*1024)throw fail(409,'Verwaltete Datei nicht lesbar: '+name);return fs.readFile(f);}
+async function applyDesign040(p,workspace,OUT,id,d,v,applyStyles=true){
+ const old=await readDesign040(p),main=await mainFile(p);if(!main||designFiles040.includes(main))throw fail(409,'Keine Inhalts-Hauptdatei vorhanden');
+ const next={'layout.typ':layoutSource040(d),'variablen.typ':variablesSource040(v),'design.json':JSON.stringify({version:1,design:d,variables:v},null,2)+'\n','design-logo.png':d.logo?Buffer.from(d.logo,'base64'):null};
+ for(const name of ['layout.typ','variablen.typ','design-logo.png']){
+  const current=await readOptional040(p,name),expected=old?(name==='layout.typ'?Buffer.from(layoutSource040(old.design)):name==='variablen.typ'?Buffer.from(variablesSource040(old.variables)):old.design.logo?Buffer.from(old.design.logo,'base64'):null):null;
+  if(current&&(!expected||!current.equals(expected)))throw fail(409,'Individuell veränderte Datei bleibt geschützt: '+name);
+ }
+ const source=(await readOptional040(p,main))?.toString('utf8');if(source===undefined)throw fail(409,'Hauptdatei fehlt');
+ const prefix=layoutPrefix040(main);
+ if(!source.includes(prefix)){
+  if(source.includes('eduscriptstudio:layout-')||/^\s*#import\s+["'][^"']*(?:layout|variablen)\.typ/m.test(source))throw fail(409,'Vorhandene Layout-Einbindung bitte manuell prüfen');
+  next[main]=prefix+'\n'+source;
+ }
+ if(applyStyles){
+  const prev=await readStyles(p),oldCode=await readOptional040(p,'stile.typ');
+  if(oldCode&&(!prev.installed||![styleSource(prev.styles),styleSource037(prev.styles)].includes(oldCode.toString('utf8'))))throw fail(409,'Manuell veränderte stile.typ wird nicht überschrieben; Design ohne Stiländerung anwenden');
+  const styles=designStyles040(prev.styles,d);next['stile.typ']=styleSource(styles);next['stile.json']=JSON.stringify({version:1,styles},null,2)+'\n';
+ }
+ const backup=new Map();let delta=0;for(const [name,value] of Object.entries(next)){const current=await readOptional040(p,name);backup.set(name,current);delta+=(value===null?0:Buffer.byteLength(value))-(current?.length||0);}
+ await quota(p,delta);await access.quota(workspace,delta);
+ const changed=[];try{for(const [name,value] of Object.entries(next)){const dest=await locate(p,name,true);if(value===null){if(backup.get(name))await fs.rm(dest);}else await atomic(dest,value);changed.push(name);}}catch(e){for(const name of changed.reverse()){const dest=await locate(p,name,true),value=backup.get(name);if(value===null)await fs.rm(dest,{force:true});else await atomic(dest,value);}throw e;}
+ await invalidate(OUT,id);return {version:1,design:d,variables:v};
+}
+function libraryDir040(workspace,scope){return path.join(access.paths(scope==='global'?'privat':workspace).root,scope==='global'?'.ess-global-library':'.ess-library');}
+function libraryOwner040(workspace,scope){return scope==='global'?'privat':workspace;}
+const emptyLibrary040=()=>({version:1,designs:[],templates:[],preferences:{defaultDesign:'sachlich',defaultTemplate:'empty',variables:{}}});
+async function library040(workspace,scope){
+ const dir=libraryDir040(workspace,scope),file=path.join(dir,'index.json');
+ try{const st=await fs.stat(file);if(st.size>12*1024*1024)throw fail(413,'Vorlagenbibliothek zu groß');const x=JSON.parse(await fs.readFile(file,'utf8'));if(x.version!==1||!Array.isArray(x.designs)||!Array.isArray(x.templates))throw fail(400,'Ungültige Vorlagenbibliothek');return x;}catch(e){if(e.code==='ENOENT')return emptyLibrary040();throw e;}
+}
+async function saveLibrary040(workspace,scope,data,extra=0){
+ const dir=libraryDir040(workspace,scope),file=path.join(dir,'index.json'),raw=JSON.stringify(data,null,2)+'\n';
+ if(Buffer.byteLength(raw)>12*1024*1024)throw fail(413,'Vorlagenbibliothek zu groß');
+ const old=await fs.stat(file).then(s=>s.size).catch(e=>{if(e.code==='ENOENT')return 0;throw e;});
+ await access.quota(libraryOwner040(workspace,scope),Math.max(0,Buffer.byteLength(raw)-old+extra));
+ await fs.mkdir(dir,{mode:0o750,recursive:true});await atomic(file,raw);
+}
+function libraryRef040(s){const m=typeof s==='string'&&s.match(/^(personal|global):([a-f0-9-]{36})$/);if(!m)throw fail(400,'Ungültige Vorlagenreferenz');return {scope:m[1],id:m[2]};}
+function libraryScope040(s,identity){const scope=s??'personal';if(!['personal','global'].includes(scope))throw fail(400,'Ungültiger Bereich');if(scope==='global'&&identity.role!=='admin')throw fail(403,'Nur Administrator darf globale Vorlagen verändern');return scope;}
+function label040(s){const name=dText040(s,100).trim();if(!name)throw fail(400,'Bezeichnung erforderlich');return name;}
+async function catalog040(workspace){
+ const personal=await library040(workspace,'personal'),global=await library040(workspace,'global');
+ const designs=[...designPresets040.map(x=>({...x,scope:'builtin',design:cleanDesign040(x.design)})),...['personal','global'].flatMap(scope=>(scope==='personal'?personal:global).designs.map(x=>({...x,id:scope+':'+x.id,scope})))];
+ const templates=[...builtinTemplates040.map(x=>({...x,scope:'builtin'})),...['personal','global'].flatMap(scope=>(scope==='personal'?personal:global).templates.map(x=>({...x,id:scope+':'+x.id,scope})))];
+ const prefs=personal.preferences||emptyLibrary040().preferences;return {designs,templates,preferences:{...prefs,defaultDesign:designs.some(x=>x.id===prefs.defaultDesign)?prefs.defaultDesign:'sachlich',defaultTemplate:templates.some(x=>x.id===prefs.defaultTemplate)?prefs.defaultTemplate:'empty',variables:cleanVariables040(prefs.variables||{})}};
+}
+async function resolveDesign040(workspace,ref){const catalog=await catalog040(workspace),item=catalog.designs.find(d=>d.id===ref);if(!item)throw fail(404,'Designsystem nicht gefunden');return cleanDesign040(item.design);}
+async function templateArchive040(workspace,ref){const {scope,id}=libraryRef040(ref),data=await library040(workspace,scope),item=data.templates.find(t=>t.id===id);if(!item)throw fail(404,'Vorlage nicht gefunden');return {item,file:path.join(libraryDir040(workspace,scope),id+'.zip')};}
+async function exportProject040(p,dest){await safeTree(p);await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'export',p,dest]);const st=await fs.stat(dest);if(st.size>MAX)throw fail(413,'Vorlagen-ZIP größer als 16 MiB');return fs.readFile(dest);}
+async function unpackTemplate040(p,bytes){
+ const z=path.join(p,'.upload.zip');await fs.writeFile(z,bytes);
+ try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}
+ await safeTree(p);
+ if(!await mainFile(p))throw fail(422,'Vorlage enthält keine Typst-Hauptdatei');
+}
+async function snapshotBytes040(workspace,d){
+ const dir=await fs.mkdtemp(path.join(BASE,'cache','template040-'));
+ try{
+  if(d.project){const p=await project(access.paths(workspace).root,d.project);return await exportProject040(p,path.join(dir,'snapshot.zip'));}
+  if(d.source){const {file}=await templateArchive040(workspace,d.source);return await readBinary(file);}
+  if(d.zip){const bytes=decode(d.zip);if(bytes.length>MAX)throw fail(413,'Vorlagen-ZIP zu groß');const p=path.join(dir,'check');await fs.mkdir(p);await unpackTemplate040(p,bytes);return bytes;}
+  throw fail(400,'Projekt, Vorlage oder ZIP erforderlich');
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+async function saveSnapshot040(workspace,scope,data,item,bytes){
+ const dir=libraryDir040(workspace,scope),dest=path.join(dir,item.id+'.zip'),old=await fs.readFile(dest).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+ await access.quota(libraryOwner040(workspace,scope),Math.max(0,bytes.length-(old?.length||0))+4096);
+ await fs.mkdir(dir,{recursive:true,mode:0o750});
+ await atomic(dest,bytes);
+ try{await saveLibrary040(workspace,scope,data);}catch(e){if(old)await atomic(dest,old);else await fs.rm(dest,{force:true});throw e;}
+}
+async function createProject040(p,workspace,OUT,id,d){
+ const catalog=await catalog040(workspace),templateId=d.templateId??catalog.preferences.defaultTemplate,designId=d.designId??catalog.preferences.defaultDesign;
+ if(d.zip){await unpackTemplate040(p,decode(d.zip));return;}
+ if(!builtinTemplates040.some(t=>t.id===templateId)){
+  const {file}=await templateArchive040(workspace,templateId);await unpackTemplate040(p,await readBinary(file));
+  if(d.designId!==undefined||d.design!==undefined||d.variables!==undefined){const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,designId):old?.design||await resolveDesign040(workspace,designId);const vars=cleanVariables040(d.variables||{},old?.variables||catalog.preferences.variables);await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles!==false);}
+  return;
+ }
+ const design=d.design!==undefined?cleanDesign040(d.design):await resolveDesign040(workspace,designId);
+ const v=cleanVariables040(d.variables||{},{...catalog.preferences.variables,...templateVariables040(templateId),titel:id});
+ const styles=designStyles040(initialStyles037(),design),files={...templateContent040(templateId),...newDesignFiles040(design,v,styles)};
+ for(const [name,value] of Object.entries(files)){const dest=path.join(p,name);await fs.mkdir(path.dirname(dest),{recursive:true,mode:0o750});await atomic(dest,value);}
+}
+async function previewDesign040(workspace,input){
+ const catalog=await catalog040(workspace),d=input.design!==undefined?cleanDesign040(input.design):await resolveDesign040(workspace,input.designId??catalog.preferences.defaultDesign);
+ const tid=input.templateId??'info',known=builtinTemplates040.some(t=>t.id===tid);if(!known)await templateArchive040(workspace,tid);
+ const variables=cleanVariables040(input.variables||{},{...templateVariables040(known?tid:'info'),titel:'Dokumentgestaltung',untertitel:'Musterseite',institution:'Beispielschule',bildungsgang:'Berufliche Bildung',lernfeld:'Lernfeld 2',autor:'EduScriptStudio',datum:'01.01.2026'});
+ // A representative content page instead of an empty cover or table of contents.
+ variables.deckblatt=false;variables.inhaltsverzeichnis=false;
+ const styles=designStyles040(initialStyles037(),d);
+ let files={...templateContent040(known?tid:'info'),...newDesignFiles040(d,variables,styles)};
+ files['main.typ']+='\n= Gestaltungselemente\n\nEin kurzer Beispielabsatz zur Beurteilung der Schrift, der Seitenränder und der Abstände.\n#definition[Definition und fachlicher Inhalt.]\n#merksatz[Eine wichtige Erkenntnis.]\n#table(columns: 2, [Begriff], [Bedeutung], [Beispiel], [Text])\n';
+ const hash=crypto.createHash('sha256').update('design040:'+VERSION+':'+workspace);for(const [k,v] of Object.entries(files))hash.update(k).update(v);
+ const cache=path.join(BASE,'cache'),dest=path.join(cache,'design040-'+hash.digest('hex')+'.png');
+ if(await exists(dest)){const st=await fs.stat(dest);if(Date.now()-st.mtimeMs<86400000)return readBinary(dest);}
+ const disk=await fs.statfs(BASE);if(disk.bavail*disk.bsize<320*1024**2)throw fail(507,'Speicherreserve unterschritten');
+ const dir=await fs.mkdtemp(path.join(cache,'design040-'));
+ try{
+  for(const [name,value] of Object.entries(files)){const f=path.join(dir,name);await fs.mkdir(path.dirname(f),{recursive:true});await atomic(f,value);}
+  await fonts.ensure(workspace);const pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');
+  try{await run(path.join(BASE,'bin/typst'),['compile','--root',dir,'--input','studio-mode=schueler',...fonts.args(workspace),path.join(dir,'main.typ'),pdf],dir);}catch(e){throw fail(422,'Vorschau: '+(e.stderr||e.message).slice(-3000));}
+  await run('/usr/bin/pdftoppm',['-f','1','-l','1','-scale-to','640','-png','-singlefile',pdf,png.slice(0,-4)],dir);
+  const bytes=await fs.readFile(png);if(bytes.length>1024*1024)throw fail(413,'Vorschau zu groß');await atomic(dest,bytes);
+  const list=[];for(const e of await fs.readdir(cache))if(/^design040-[a-f0-9]{64}\.png$/.test(e)){const f=path.join(cache,e);list.push({f,time:(await fs.stat(f)).mtimeMs});}
+  list.sort((a,b)=>b.time-a.time);for(const item of list.slice(48))await fs.rm(item.f,{force:true});return bytes;
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+async function designRoutes040(req,res,r,m,identity,workspace){
+ if(!r.startsWith('/api/library'))return false;
+ const reply=(status,data)=>{json(res,status,data);return true;};
+ if(r==='/api/library'&&m==='GET')return reply(200,await catalog040(workspace));
+ if(r==='/api/library/preview'&&m==='POST'){const d=await body(req);await locked(async()=>sendBinary(res,await previewDesign040(workspace,d),'image/png'));return true;}
+ if(r==='/api/library/preferences'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const catalog=await catalog040(workspace),state=await library040(workspace,'personal');const defaultDesign=d.defaultDesign??catalog.preferences.defaultDesign,defaultTemplate=d.defaultTemplate??catalog.preferences.defaultTemplate;if(!catalog.designs.some(x=>x.id===defaultDesign)||!catalog.templates.some(x=>x.id===defaultTemplate))throw fail(400,'Standardvorlage oder Standarddesign nicht gefunden');state.preferences={defaultDesign,defaultTemplate,variables:cleanVariables040(d.variables??catalog.preferences.variables)};await saveLibrary040(workspace,'personal',state);return reply(200,state.preferences);});}
+ if(r==='/api/library/designs'&&m==='POST'){const d=await body(req);return await locked(async()=>{const scope=libraryScope040(d.scope,identity),state=await library040(workspace,scope);if(state.designs.length>=30)throw fail(409,'Maximal 30 Designsysteme je Bereich');const item={id:crypto.randomUUID(),name:label040(d.name),description:dText040(d.description||'',300),design:cleanDesign040(d.design)};state.designs.push(item);await saveLibrary040(workspace,scope,state);return reply(201,{...item,id:scope+':'+item.id,scope});});}
+ if(r==='/api/library/templates'&&m==='POST'){const d=await body(req);return await locked(async()=>{const scope=libraryScope040(d.scope,identity),state=await library040(workspace,scope);if(state.templates.length>=30)throw fail(409,'Maximal 30 Vorlagen je Bereich');const bytes=await snapshotBytes040(workspace,d),item={id:crypto.randomUUID(),name:label040(d.name),description:dText040(d.description||'',300),size:bytes.length,updated:new Date().toISOString()};state.templates.push(item);await saveSnapshot040(workspace,scope,state,item,bytes);return reply(201,{...item,id:scope+':'+item.id,scope});});}
+ const match=r.match(/^\/api\/library\/(designs|templates)\/((?:personal|global):[a-f0-9-]{36})(?:\/(zip))?$/);
+ if(match){const [,kind,ref,zip]=match,{scope,id}=libraryRef040(ref);
+  if(kind==='templates'&&zip&&m==='GET'){const {file}=await templateArchive040(workspace,ref);await binary(res,file,'application/zip','vorlage-'+id+'.zip');return true;}
+  if(!zip&&['PUT','PATCH','DELETE'].includes(m)){libraryScope040(scope,identity);const d=m==='DELETE'?{}:await body(req);return await locked(async()=>{const state=await library040(workspace,scope),i=state[kind].findIndex(x=>x.id===id);if(i<0)throw fail(404,'Eintrag nicht gefunden');const item=state[kind][i];
+    if(m==='DELETE'){state[kind].splice(i,1);await saveLibrary040(workspace,scope,state);if(kind==='templates')await fs.rm(path.join(libraryDir040(workspace,scope),id+'.zip'),{force:true});return reply(200,{ok:true});}
+    if(d.name!==undefined)item.name=label040(d.name);if(d.description!==undefined)item.description=dText040(d.description,300);
+    if(kind==='designs'&&d.design!==undefined)item.design=cleanDesign040(d.design);
+    if(kind==='templates'&&(d.project||d.source||d.zip)){const bytes=await snapshotBytes040(workspace,d);item.size=bytes.length;item.updated=new Date().toISOString();await saveSnapshot040(workspace,scope,state,item,bytes);}else await saveLibrary040(workspace,scope,state);
+    return reply(200,{...item,id:ref,scope});
+  });}
+ }
+ throw fail(404,'Nicht gefunden');
+}
+// END DESIGN SYSTEM 040
+
 const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost'),r=u.pathname,m=req.method;
  if(m==='GET'&&(r==='/brand-logo.webp'||r==='/favicon.webp'))return sendBinary(res,Buffer.from(r==='/brand-logo.webp'?brandLogo038:brandFavicon038,'base64'),'image/webp');
@@ -390,6 +633,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(await accountRoutes(req,res,r,m,identity))return;
  if(!identity)return json(res,401,{error:'Nicht autorisiert'});
  const workspace=identity.workspace,{root:ROOT,out:OUT}=access.paths(workspace);
+ if(await designRoutes040(req,res,r,m,identity,workspace))return;
  if(r==='/api/me'&&m==='GET')return json(res,200,{name:identity.name,role:identity.role,account:!!identity.account,workspace:access.workspace(workspace),usedBytes:await access.usage(workspace)});
  if(r.startsWith('/api/admin/')){
    if(identity.role!=='admin')throw fail(403,'Nur Administrator');
@@ -414,10 +658,12 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/font-sample'&&m==='GET')return await locked(async()=>{const font=u.searchParams.get('font'),sample=u.searchParams.get('text')??'Franz jagt im komplett verwahrlosten Taxi quer durch Bayern. Aa ÄÖÜ ß 0123456789';if(sample.length>300||/[\x00-\x08\x0b-\x1f]/.test(sample))throw fail(400,'Ungültiger Vorschautext');await fonts.ensure(workspace);if(!font||font.length>200||/[\x00-\x1f]/.test(font))throw fail(400,'Ungültige Schrift');const dir=await fs.mkdtemp(path.join(BASE,'cache','font-'));let bytes;try{const f=path.join(dir,'sample.typ'),pdf=path.join(dir,'sample.pdf'),png=path.join(dir,'sample.png');await fs.writeFile(f,'#set page(width: 14cm, height: 3cm, margin: 0.4cm)\n#set text(font: '+JSON.stringify(font)+', size: 15pt)\n#text('+JSON.stringify(sample)+')');await run(path.join(BASE,'bin/typst'),['compile','--root',dir,...fonts.args(workspace),f,pdf],dir);await run('/usr/bin/pdftoppm',['-scale-to','800','-png','-singlefile',pdf,png.slice(0,-4)],dir);bytes=await readBinary(png);}finally{await fs.rm(dir,{recursive:true,force:true});}return sendBinary(res,bytes,'image/png');});
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
- if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT)).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{if(d.zip){const z=path.join(p,'.upload.zip');await fs.writeFile(z,decode(d.zip));try{await run('/usr/bin/python3',[path.join(BASE,'backend/ziptool.py'),'import',p,z]).catch(e=>{throw fail(422,'ZIP konnte nicht importiert werden: '+(e.stderr||e.message).slice(-600));});}finally{await fs.rm(z,{force:true});}}else await atomic(path.join(p,'main.typ'),'#import "stile.typ": *\n\n#set page(paper: "a4", margin: 2cm)\n#set text(lang: "de", size: 11pt)\n\n= Neues Dokument\n');await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
- const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page))?$/);
+ if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});try{await createProject040(p,workspace,OUT,id,d);await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await quota(p,0);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
+ const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page|design))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
+ if(action==='design'&&m==='GET')return json(res,200,{configuration:await readDesign040(p)});
+ if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles!==false));});}
  if(action==='styles'&&m==='GET'){await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
  if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});
