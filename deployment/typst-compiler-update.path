@@ -1,0 +1,8 @@
+[Unit]
+Description=EduScriptStudio – Compiler-Updateauftrag
+RequiresMountsFor=/mnt/HC_Volume_107558752/typst
+[Path]
+PathExists=/mnt/HC_Volume_107558752/typst/update/inbox/compiler-request.json
+Unit=typst-compiler-update.service
+[Install]
+WantedBy=multi-user.target

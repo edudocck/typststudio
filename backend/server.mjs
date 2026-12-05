@@ -757,6 +757,9 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/me'&&m==='GET')return json(res,200,{name:identity.name,role:identity.role,account:!!identity.account,workspace:access.workspace(workspace),usedBytes:await access.usage(workspace)});
  if(r.startsWith('/api/admin/')){
    if(identity.role!=='admin')throw fail(403,'Nur Administrator');
+   if(r==='/api/admin/compiler/status'&&m==='GET')return json(res,200,await updates.compilerStatus());
+   if(r==='/api/admin/compiler/check'&&m==='GET')return json(res,200,await updates.compilerCheck());
+   if(r==='/api/admin/compiler'&&m==='POST'){const d=await body(req);return await locked(async()=>json(res,202,await updates.compilerQueue(d)));}
    if(r==='/api/admin/update/status'&&m==='GET')return json(res,200,await updates.status());
    if(r==='/api/admin/update/check'&&m==='GET')return json(res,200,await updates.check());
    if(r==='/api/admin/update'&&m==='POST'){const d=await body(req);return await locked(async()=>json(res,202,await updates.queue(d)));}
