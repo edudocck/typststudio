@@ -43,6 +43,7 @@ def api_check(expected):
 def deploy():
     if not os.path.ismount(BASE.parent): raise RuntimeError('Hetzner-Volume fehlt')
     if not REQ.exists() and not REQ.is_symlink(): return
+    status('running','Prüfe Compiler-Updateauftrag')
     requested=request();version(requested)
     if (DIR/'inbox/request.json').exists(): raise RuntimeError('Anwendungsupdate läuft')
     if (DIR/'status.json').exists() and json.loads((DIR/'status.json').read_text()).get('state')=='running': raise RuntimeError('Anwendungsupdate läuft')
@@ -71,10 +72,13 @@ def deploy():
             if len(members)!=1 or not members[0].isreg() or not 1<=members[0].size<=160*1024**2: raise RuntimeError('Ungültiges Compiler-Archiv')
             with t.extractfile(members[0]) as src,candidate.open('xb') as dst: shutil.copyfileobj(src,dst)
         candidate.chmod(0o755);test_version(candidate,requested)
-        sample=stage/'sample';sample.mkdir(mode=0o755);shutil.chown(sample,user='typst',group='typst')
-        (sample/'test.typ').write_text('= Compiler-Test\n\n#strong[EduScriptStudio]\n')
+        sample=stage/'sample';sample.mkdir(mode=0o755)
+        (sample/'test.typ').write_text('= Compiler-Test\n\n#strong[EduScriptStudio]\n');shutil.chown(sample,user='typst',group='typst')
         as_typst([candidate,'compile','--root',sample,sample/'test.typ',sample/'test.pdf'],timeout=60)
-        if not (sample/'test.pdf').read_bytes().startswith(b'%PDF-'): raise RuntimeError('Testkompilierung fehlgeschlagen')
+        fd=os.open(sample/'test.pdf',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode) or os.read(fd,5)!=b'%PDF-': raise RuntimeError('Testkompilierung fehlgeschlagen')
+        finally: os.close(fd)
         # root-owned destination, backup kept for manual rollback; candidate ran only as typst.
         backup=BIN.with_name('typst.previous');new=BIN.with_name('typst.new')
         shutil.copy2(BIN,backup);shutil.copyfile(candidate,new);os.chmod(new,0o755)

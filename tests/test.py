@@ -32,7 +32,7 @@ def request(p,token=None,method='GET',data=None,expect=200,raw=False,extra=None)
 def post(p,k,d=None,expect=200):return request(p,k,'POST',d,expect)
 
 def main():
- start(); assert request('/api/status',admin)['version']=='0.4.0.2';request('/api/status',expect=401)
+ start(); assert request('/api/status',admin)['version']=='0.4.1';request('/api/status',expect=401)
  assert request('/api/me',admin)['workspace']['id']=='privat'
  for p in ['/','/studio.js','/studio.css']:
   assert request(p,raw=True)
@@ -40,7 +40,7 @@ def main():
  def key(w,name):return post('/api/admin/keys',admin,{'name':name,'workspace':w['id']},201)
  ka=key(wa,'A');kb=key(wb,'B');kc=key(wa,'Agent A');a,b,c=[x['token'] for x in [ka,kb,kc]]
  # New font and administrator update endpoints.
- assert request('/api/admin/update/status',admin)['current']=='0.4.0.2'
+ assert request('/api/admin/update/status',admin)['current']=='0.4.1'
  request('/api/admin/update/status',a,expect=403)
  request('/api/admin/update/check',a,expect=403)
  request('/api/admin/update',a,'POST',{},403)
@@ -49,22 +49,22 @@ def main():
  request('/api/status',admin,extra={'X-Forwarded-Prefix':'/typst'})
  font=pathlib.Path(subprocess.check_output(['fc-match','-f','%{file}','Liberation Sans']).decode())
  raw=base64.b64encode(font.read_bytes()).decode(); name='studio-test.'+font.suffix.lstrip('.')
- payload={'scope':'personal','name':name,'base64':raw}
+ payload={'scope':'global','name':name,'base64':raw,'license':'test','source':'local test font'}
  assert post('/api/font-files',a,payload,201)['faces']
- assert request('/api/font-files',a)['files'][0]['name']==name
- assert request('/api/font-files',b)['files']==[]
- assert request('/api/me',a)['usedBytes']>=font.stat().st_size
- post('/api/font-files',b,{**payload,'scope':'global'},403)
+ assert any(f['name']==name and f['scope']=='global' for f in request('/api/font-files',b)['files'])
+ assert post('/api/font-files',b,{**payload,'scope':'personal'},201)['duplicate']
  post('/api/font-files',a,{**payload,'name':'../x.ttf'},400)
  post('/api/font-files',a,{**payload,'name':'bad.ttf','base64':base64.b64encode(b'not a font file').decode()},400)
- request('/api/font-files',b,'DELETE',{'scope':'personal','name':name},404)
- assert post('/api/font-files',admin,{**payload,'scope':'global'},201)['faces']
- assert any(f['scope']=='global' for f in request('/api/font-files',b)['files'])
  request('/api/font-files',b,'DELETE',{'scope':'global','name':name},403)
+ request('/api/font-category',b,'PUT',{'name':'Liberation Sans','category':'sans'},403)
+ request('/api/font-migrate',b,'POST',{},403)
+ request('/api/admin/compiler/status',a,expect=403)
+ assert 'enabled' in request('/api/admin/compiler/status',admin)
  if not mock:
   assert request('/api/fonts',a)['fonts']
+  assert any(x['name']=='Liberation Sans' for x in request('/api/font-catalog',a)['fonts'])
+  assert request('/api/font-thumbnail?font=Liberation%20Sans',a,raw=True).startswith(b'\x89PNG')
   assert request('/api/font-sample?font=Liberation%20Sans&text=Test%20%23%5B%5D',a,raw=True).startswith(b'\x89PNG')
- request('/api/font-files',a,'DELETE',{'scope':'personal','name':name})
  request('/api/font-files',admin,'DELETE',{'scope':'global','name':name})
  assert request('/api/me',a)['role']=='user'; request('/api/admin/access',a,expect=403);request('/api/admin/keys',b,'POST',{},403)
  assert request('/api/projects',a)['projects']==[]
@@ -72,7 +72,14 @@ def main():
  post('/api/projects',a,{'id':'nur-a'},201)
  P='/api/projects/gleich';Q='/api/projects/nur-a'
  catalog=request('/api/library',a);assert len(catalog['designs'])==4 and len(catalog['templates'])==7
- cfg=request(P+'/design',a)['configuration'];assert cfg['design']['paper']=='a4'
+ cfg=request(P+'/design',a)['configuration'];assert cfg['design']['paper']=='a4' and len(cfg['design']['headings'])==4
+ before=request(P+'/file?path=variablen.typ',a)['source']
+ request(P+'/design',a,'PUT',{'variables':{'titel':'Undo-Test'}})
+ assert request(P+'/history',a)['undo'] and not request(P+'/history',b)['undo']
+ after=request(P+'/file?path=variablen.typ',a)['source'];assert before!=after
+ post(P+'/history',a,{'direction':'undo'});assert request(P+'/file?path=variablen.typ',a)['source']==before
+ post(P+'/history',a,{'direction':'redo'});assert request(P+'/file?path=variablen.typ',a)['source']==after
+ post(P+'/history',a,{'direction':'undo'})
  assert '#show: dokument-layout' in request(P+'/file?path=main.typ',a)['source']
  personal=post('/api/library/designs',a,{'name':'Testdesign','design':{'primary':'#123456'}},201)
  assert any(x['id']==personal['id'] for x in request('/api/library',a)['designs']);assert not any(x['id']==personal['id'] for x in request('/api/library',b)['designs'])
@@ -95,7 +102,7 @@ def main():
   request(Q,k,'DELETE',expect=404);post(Q+'/compile',k,expect=404)
  assert {x['id'] for x in request('/api/projects',c)['projects']}=={'gleich','nur-a'}
  assert [x['id'] for x in request('/api/projects',b)['projects']]==['gleich']
- post(P+'/folder',a,{'path':'kapitel'});post(P+'/file',a,{'path':'layout.typ','source':'#let titel = [Import erfolgreich]'});post(P+'/file',a,{'path':'kapitel/teil.typ','source':'= Include erfolgreich'})
+ post(P+'/folder',a,{'path':'kapitel'});request(P+'/file',a,'PUT',{'path':'layout.typ','source':'#let titel = [Import erfolgreich]'});post(P+'/file',a,{'path':'kapitel/teil.typ','source':'= Include erfolgreich'})
  source='#import "layout.typ": titel\n#titel\n#include "kapitel/teil.typ"'
  request(P+'/file',a,'PUT',{'path':'main.typ','source':source});assert request(P+'/file?path=main.typ',c)['source']==source;assert request(P+'/file?path=main.typ',b)['source']!=source
  # Media API: content duplicates, reference audit and workspace isolation.

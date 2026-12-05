@@ -1,6 +1,7 @@
 [Unit]
 Description=EduScriptStudio – optionales Typst-Compiler-Update
 RequiresMountsFor=/mnt/HC_Volume_107558752/typst
+After=typst-studio-update.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 /usr/local/lib/typst-studio/compiler-update.py

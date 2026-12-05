@@ -75,3 +75,31 @@ Corrected nested select-option arrays in the design editor so every default valu
 
 ### 0.4.0.2 – PDF export
 The PDF button is available before the first compilation. It saves edited files and compiles the selected output mode, checks that the returned blob starts with `%PDF-`, then presents an editable filename and a separate explicit save action. Uses the native save picker where supported; otherwise triggers an ordinary browser download. The Firefox download location prompt is controlled by Firefox settings. No stale preview is exported after a compile failure.
+
+## 0.4.1 – Typography, Undo/Redo and Typst updates
+
+Text undo/redo uses Monaco's model history for open tabs; the fallback text editor has a bounded local history. Separate project undo/redo handles successful managed design/variable/style and typography operations, with exact byte snapshots, conflict checking, up to 20 operations per project and an 8 MiB server-wide memory budget. History is session/runtime only; changed source tabs are reloaded, unchanged tabs keep their editor history. It is not a permanent backup and does not undo arbitrary file deletions, uploads, template edits or account operations. New projects use four configurable heading levels; old six-level settings remain readable and legacy generated layout source is preserved. The reusable font browser displays cached, real Typst/Poppler PNGs on demand, with categories (heuristic + admin override), search, browser-local favorites and recent families. All new font uploads are global, with SHA-256 deduplication and optional license/source metadata. Only admins delete fonts; old personal fonts may be copied via the admin migration button, leaving originals intact. Review redistribution rights before migration. Managed typography can independently set body/heading fonts and optionally replace statically identifiable literal font arguments in project Typst files while preserving weight, size and other arguments. Dynamic or uncertain cases are reported; this is not a full Typst AST parser. The PDF font replacement now uses the same atomic project transaction. Limits: up to 100 source files / 4 MiB for global rewrites, 240 cached font PNGs, 256 MiB global uploaded fonts.
+
+### New API endpoints
+
+Authenticated: `GET /api/font-catalog`, `GET /api/font-thumbnail?font=...`, `PUT /api/projects/{id}/typography` with `{bodyFont,headingFont,size,force,boxes}` or `{replaceFrom,replaceTo,boxes}`, `GET /api/projects/{id}/history`, `POST /api/projects/{id}/history` with `{direction:"undo"|"redo"}`. Admin only: `PUT /api/font-category` with `{name,category:"serif"|"sans"|"other"|"auto"}`, `POST /api/font-migrate`, `GET /api/admin/compiler/check`, `GET /api/admin/compiler/status`, `POST /api/admin/compiler` with `{version}`.
+
+### Optional compiler-update helper (one-time privileged setup)
+
+The release check works immediately after the normal application update. The service never receives write permission on `bin/typst`. To enable the optional install button, review the three files under `deployment/` and install the pinned revision as root, following the commands below. Replace COMMIT with the reviewed 0.4.1 commit hash. The existing app updater's fixed allowlist intentionally does not deploy root-owned helpers. No automatic compiler update is performed. The helper independently verifies the official stable GitHub release and asset SHA-256, extracts only the compiler binary, tests it as the unprivileged typst user, backs up the old binary, restarts the service, checks the API, and rolls back on a failed restart. If a release lacks an official asset digest, the GUI refuses automatic installation. The existing application and compiler update queues are checked separately; do not run the root helpers concurrently manually.
+
+```bash
+# Run as root; pin to a reviewed commit.
+COMMIT=REPLACE_WITH_REVIEWED_COMMIT
+TMP=$(mktemp -d)
+for file in compiler-update.py typst-compiler-update.service typst-compiler-update.path; do
+  curl -fsS --proto '=https' "https://raw.githubusercontent.com/edudocck/typststudio/$COMMIT/deployment/$file" -o "$TMP/$file" || exit 1
+done
+python3 -m py_compile "$TMP/compiler-update.py" || exit 1
+install -o root -g root -m 0755 "$TMP/compiler-update.py" /usr/local/lib/typst-studio/compiler-update.py
+install -o root -g root -m 0644 "$TMP/typst-compiler-update.service" "$TMP/typst-compiler-update.path" /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now typst-compiler-update.path && install -o root -g root -m 0644 /dev/null /mnt/HC_Volume_107558752/typst/update/compiler-enabled
+rm -rf "$TMP"
+```
+
+The root helper is optional and not yet tested on the live host. Existing subdomain, service, storage paths and application updater remain unchanged. Unit/isolated generator checks are not a full browser or real Typst integration test.

@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.4.0.2';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.4.1';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -72,7 +72,7 @@ async function importRemote(url){
   const result=await new Promise((resolve,reject)=>{
    let finished=false,timeout;
    const finish=(err,result)=>{if(finished)return;finished=true;clearTimeout(timeout);err?reject(err):resolve(result);};
-   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.4.0.2'}},res=>{
+   const req=https.request({hostname:ip,port:443,servername:net.isIP(u.hostname)?undefined:u.hostname,checkServerIdentity:(_,cert)=>tls.checkServerIdentity(u.hostname,cert),path:u.pathname+u.search,method:'GET',agent:false,headers:{Host:u.host,Accept:'*/*','Accept-Encoding':'identity','User-Agent':'TypstStudio/0.4.1'}},res=>{
     if([301,302,303,307,308].includes(res.statusCode)){const loc=res.headers.location;res.destroy();if(!loc)return finish(fail(422,'Weiterleitung ohne Ziel'));try{return finish(null,{redirect:new URL(loc,u).href});}catch{return finish(fail(400,'Ungültige Weiterleitung'));}}
     if(res.statusCode!==200){res.destroy();return finish(fail(422,'Download HTTP '+res.statusCode));}
     if(Number(res.headers['content-length'])>MAX){res.destroy();return finish(fail(413,'Datei größer als 16 MiB'));}
@@ -424,7 +424,7 @@ function cleanDesign040(input={}){
  if(d.typographyVersion!==undefined)o.typographyVersion=dChoice040(d.typographyVersion,[1]);
  o.header=checkDesignField040('header',()=>dText040(d.header,400));o.footer=checkDesignField040('footer',()=>dText040(d.footer,400));o.logo=checkDesignField040('logo',()=>logo040(d.logo));
  if(!Array.isArray(d.headings)||![4,6].includes(d.headings.length))throw fail(400,'Vier Überschriftenebenen erforderlich (ältere Konfigurationen mit sechs Ebenen bleiben zulässig)');
- o.headings=d.headings.map((h,i)=>({...(h?.font!==undefined?{font:checkDesignField040('Überschrift Ebene '+(i+1)+' – Schrift',()=>dText040(h.font,120).trim())}:{}),...(h?.weight!==undefined?{weight:checkDesignField040('Überschrift Ebene '+(i+1)+' – Gewicht',()=>dChoice040(h.weight,['regular','medium','bold']))}:{}),...(h?.numbering!==undefined?{numbering:checkDesignField040('Überschrift Ebene '+(i+1)+' – Nummerierung',()=>dChoice040(h.numbering,['inherit','none','1.','1.1','I.']))}:{}),size:checkDesignField040('Überschrift Ebene '+(i+1)+' – Größe',()=>dNum040(h?.size,6,64)),color:checkDesignField040('Überschrift Ebene '+(i+1)+' – Farbe',()=>dColor040(h?.color)),above:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand davor',()=>dNum040(h?.above,0,36)),below:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand danach',()=>dNum040(h?.below,0,36))}));
+ o.headings=d.headings.map((h,i)=>({...(h?.font!==undefined?{font:checkDesignField040('Überschrift Ebene '+(i+1)+' – Schrift',()=>{const name=dText040(h.font,120).trim();if(!name)throw fail(400,'Schriftfamilie erforderlich');return name;})}:{}),...(h?.weight!==undefined?{weight:checkDesignField040('Überschrift Ebene '+(i+1)+' – Gewicht',()=>dChoice040(h.weight,['regular','medium','bold']))}:{}),...(h?.numbering!==undefined?{numbering:checkDesignField040('Überschrift Ebene '+(i+1)+' – Nummerierung',()=>dChoice040(h.numbering,['inherit','none','1.','1.1','I.']))}:{}),size:checkDesignField040('Überschrift Ebene '+(i+1)+' – Größe',()=>dNum040(h?.size,6,64)),color:checkDesignField040('Überschrift Ebene '+(i+1)+' – Farbe',()=>dColor040(h?.color)),above:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand davor',()=>dNum040(h?.above,0,36)),below:checkDesignField040('Überschrift Ebene '+(i+1)+' – Abstand danach',()=>dNum040(h?.below,0,36))}));
  return o;
 }
 function cleanVariables040(input={},defaults={}){
@@ -601,7 +601,7 @@ async function previewSnapshot040(workspace,ref){
 
 async function previewDesign040(workspace,input){
  if(input.snapshot===true)return previewSnapshot040(workspace,input.templateId);
- const catalog=await catalog040(workspace),d=input.design!==undefined?cleanDesign040(input.design):await resolveDesign040(workspace,input.designId??catalog.preferences.defaultDesign);
+ const catalog=await catalog040(workspace),d=input.design!==undefined?cleanDesign040(input.design):await resolveDesign040(workspace,input.designId??catalog.preferences.defaultDesign);d.typographyVersion=1;
  const tid=input.templateId??'info',known=builtinTemplates040.some(t=>t.id===tid);if(!known)await templateArchive040(workspace,tid);
  const variables=cleanVariables040(input.variables||{},{...templateVariables040(known?tid:'info'),titel:'Dokumentgestaltung',untertitel:'Musterseite',institution:'Beispielschule',bildungsgang:'Berufliche Bildung',lernfeld:'Lernfeld 2',autor:'EduScriptStudio',datum:'01.01.2026'});
  // A representative content page instead of an empty cover or table of contents.
@@ -730,7 +730,7 @@ async function applyTypography041(p,w,OUT,id,d){
  }
  const main=await mainFile(p);if(!main)throw fail(409,'Keine Hauptdatei');
  const files=(await walk(p)).filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&!['layout.typ','variablen.typ','stile.typ'].includes(e.path));
- if(files.length>100)throw fail(413,'Maximal 100 Typst-Dateien pro Schriftwechsel');
+ if(files.length>100||files.reduce((n,f)=>n+f.size,0)>4*1024*1024)throw fail(413,'Dokumentweiter Schriftwechsel: maximal 100 Typst-Dateien und 4 MiB Quelltext');
  const next=!replacing||old?await planDesign041(p,design,v,false):{},warnings=[];let count=0;
  if(d.force||replacing)for(const f of files){
   const original=(await readOptional040(p,f.path))?.toString('utf8')||'',r=fontRewrite041(original,replacing?d.replaceTo:design.font,design.headingFont,replacing?d.replaceFrom:null);
@@ -815,7 +815,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(action==='history'&&m==='POST'){const d=await body(req);return await locked(async()=>json(res,200,await historyStep041(p,workspace,OUT,id,d.direction)));}
  if(action==='typography'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await applyTypography041(p,workspace,OUT,id,d)));}
  if(action==='design'&&m==='GET')return json(res,200,{configuration:await readDesign040(p)});
- if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles===true||d.applyStyles!==false&&(d.design!==undefined||d.designId!==undefined),true));});}
+ if(action==='design'&&m==='PUT'){const d=await body(req);return await locked(async()=>{const old=await readDesign040(p),design=d.design!==undefined?cleanDesign040(d.design):d.designId!==undefined?await resolveDesign040(workspace,d.designId):old?.design||await resolveDesign040(workspace,'sachlich'),vars=cleanVariables040(d.variables||{},old?.variables||{titel:id});if(d.design!==undefined||d.designId!==undefined)design.typographyVersion=1;return json(res,200,await applyDesign040(p,workspace,OUT,id,design,vars,d.applyStyles===true||d.applyStyles!==false&&(d.design!==undefined||d.designId!==undefined),true));});}
  if(action==='styles'&&m==='GET'){await locked(()=>ensureStyles037(p,workspace,OUT,id));return json(res,200,await readStyles(p));}
  if(action==='styles'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await tracked041(p,workspace,id,['stile.typ','stile.json'],'Logische Stile',()=>saveStyles(p,workspace,OUT,id,cleanLibrary(d.styles)))));}
  if(action==='style-preview'&&m==='GET')return await locked(async()=>{const data=await readStyles(p),s=data.styles.find(s=>s.id===u.searchParams.get('id'));if(!s)throw fail(404,'Stil nicht gefunden');return sendBinary(res,await stylePreview(p,workspace,s),'image/png');});

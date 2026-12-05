@@ -849,7 +849,7 @@ function designField040(label,type,opts=[],value){
  else if(type==='textarea'){el=document.createElement('textarea');el.rows=3;el.maxLength=1000;}
  else{el=document.createElement('input');el.type=type==='font'?'text':type;if(type==='number'){el.min=opts[0];el.max=opts[1];el.step=opts[2];el.required=true;}else if(type==='font'){el.readOnly=true;el.maxLength=120;el.required=true;}else if(type==='text')el.maxLength=500;}
  if(type==='checkbox')el.checked=!!value;else el.value=value??'';
- if(type==='checkbox'){wrap.textContent='';wrap.append(el,document.createTextNode(' '+label));wrap.classList.add('design-check040');}else {wrap.append(el);if(type==='font'){const btn=document.createElement('button');btn.type='button';btn.textContent='Schrift auswählen';btn.onclick=()=>void openFontPicker041(el.value,name=>{el.value=name;if(label==='Überschriftenschrift')for(let i=0;i<4;i++){const field=designUI040.fields.get('h'+i+'.font');if(field)field.el.value=name;}el.dispatchEvent(new Event('input',{bubbles:true}));},label);wrap.append(btn);}}
+ if(type==='checkbox'){wrap.textContent='';wrap.append(el,document.createTextNode(' '+label));wrap.classList.add('design-check040');}else {wrap.append(el);if(type==='font'){const btn=document.createElement('button');btn.type='button';btn.textContent='Schrift auswählen';btn.onclick=()=>void openFontPicker041(el.value,name=>{el.value=name;if(label==='Überschriftenschrift'){for(let i=0;i<4;i++){const field=designUI040.fields.get('h'+i+'.font');if(field)field.el.value=name;}}el.dispatchEvent(new Event('input',{bubbles:true}));},label);wrap.append(btn);}}
  return {wrap,el,type,label};
 }
 function designReadField040(f){if(f.type==='select'&&(!f.el.value||f.el.selectedIndex<0))throw Error(f.label+': Bitte eine gültige Auswahl treffen.');if(f.type==='number'&&(!f.el.value||!f.el.validity.valid))throw Error(f.label+': Bitte eine Zahl zwischen '+f.el.min+' und '+f.el.max+' eingeben.');if(f.type==='font'&&!f.el.value.trim())throw Error(f.label+': Schriftfamilie erforderlich.');return f.type==='checkbox'?f.el.checked:f.type==='number'?Number(f.el.value):f.el.value;}
@@ -861,7 +861,7 @@ function designRenderFields040(){
  designLogo040();
 }
 function designRead040(){
- const d=clone040(designUI040.design);for(const [k,f] of designUI040.fields){if(/^h[0-3]\./.test(k))d.headings[Number(k[1])][k.slice(3)]=designReadField040(f);else d[k]=designReadField040(f);}return d;
+ const d=clone040(designUI040.design);for(const [k,f] of designUI040.fields){if(/^h[0-3]\./.test(k))d.headings[Number(k[1])][k.slice(3)]=designReadField040(f);else d[k]=designReadField040(f);}if(d.headings.length>4&&d.headingFont!==designUI040.design.headingFont)for(let i=4;i<d.headings.length;i++)d.headings[i].font=d.headingFont;return d;
 }
 function designLogo040(){const img=$('designLogoPreview040');img.hidden=!designUI040.design?.logo;if(!img.hidden)img.src='data:image/png;base64,'+designUI040.design.logo;else img.removeAttribute('src');}
 function variableRender040(v){
@@ -1098,7 +1098,7 @@ async function openFontPicker041(currentFont,callback,title='Schrift auswählen'
  $('fontPickerTitle041').textContent=title;$('fontSearch041').value='';$('fontCategory041').value='all';$('fontPickerDefault041').hidden=!allowDefault;$('fontRows041').replaceChildren();$('fontPickerInfo041').textContent='Installierte Schriften werden geladen …';$('fontPicker041').showModal();
  try{await loadFonts();if($('fontPicker041').open)renderFontPicker041();}catch(e){$('fontPickerInfo041').textContent=e.message;}
 }
-function pickFont041(name){rememberFont041(name);const callback=fontPickerCallback041;$('fontPicker041').close();fontPickerCallback041=null;if(callback)callback(name);}
+function pickFont041(name){rememberFont041(name);const callback=fontPickerCallback041;fontCleanup041();$('fontPicker041').close();fontPickerCallback041=null;if(callback){if(!fontWorking041)callback(name);else void (async()=>{for(let i=0;i<80&&fontWorking041;i++)await new Promise(r=>setTimeout(r,150));callback(name);})();}}
 function renderFontPicker041(){
  fontCleanup041();const epoch=fontPickerEpoch041,q=$('fontSearch041').value.toLowerCase(),cat=$('fontCategory041').value,fav=fontPrefs041('fav'),recent=fontPrefs041('recent');
  let list=fontCatalog041.filter(x=>x.name.toLowerCase().includes(q)&&(cat==='all'||cat==='fav'&&fav.includes(x.name)||cat==='recent'&&recent.includes(x.name)||x.category===cat));if(cat==='recent')list.sort((a,b)=>recent.indexOf(a.name)-recent.indexOf(b.name));
@@ -1120,10 +1120,10 @@ async function drainFontQueue041(){
   catch(e){if(item.epoch===fontPickerEpoch041&&e.status===409&&(item.retries||0)<8){item.retries=(item.retries||0)+1;fontQueue041.unshift(item);await new Promise(r=>setTimeout(r,500));}else if(item.el.isConnected)item.el.title='Vorschau nicht verfügbar: '+e.message;}
  }}finally{fontWorking041=false;}
 }
-async function openTypography041(){
+async function openTypography041(preselect=false){
  if(!project)return;const r=await api(base()+'/design'),d=r.configuration?.design||{};
  await loadFonts();const fallback=fontNames.includes('Libertinus Sans')?'Libertinus Sans':fontNames[0]||'';
- $('bodyFont041').value=fontNames.includes(d.font)?d.font:chosenFont||fallback;$('headingFont041').value=fontNames.includes(d.headingFont)?d.headingFont:fallback;$('bodySize041').value=d.size||11;$('typographyStatus041').textContent='';$('typographyDialog041').showModal();
+ $('bodyFont041').value=preselect&&fontNames.includes(chosenFont)?chosenFont:fontNames.includes(d.font)?d.font:fallback;$('headingFont041').value=fontNames.includes(d.headingFont)?d.headingFont:fallback;$('bodySize041').value=d.size||11;$('typographyStatus041').textContent='';$('typographyDialog041').showModal();
 }
 async function submitTypography041(){
  if(!confirm('Dokumentweite Schriftänderung anwenden? Die Änderung ist über Projekt-Undo rückgängig machbar.'))return;
@@ -1133,7 +1133,7 @@ async function submitTypography041(){
 let compilerCandidate041=null;
 async function compilerCheckUI041(){
  compilerCandidate041=null;$('compilerInstall041').disabled=true;$('compilerInfo041').textContent='Prüfe offiziellen Typst-Release …';
- try{const d=await api('/api/admin/compiler/check');$('compilerRelease041').href=d.releaseUrl;$('compilerSetup041').hidden=d.enabled;$('compilerInfo041').textContent='Installiert: '+d.current+' · Stabiler Release: '+d.version+(d.available?' · Update verfügbar':' · Aktuell')+(d.available&&!d.verifiedAsset?' · SHA-256-Digest fehlt; Ein-Klick-Update gesperrt':'');if(d.available&&d.enabled&&d.verifiedAsset){compilerCandidate041=d;$('compilerInstall041').disabled=false;}}catch(e){$('compilerInfo041').textContent=e.message;}
+ try{const d=await api('/api/admin/compiler/check');$('compilerRelease041').href=d.releaseUrl;$('compilerSetup041').hidden=d.enabled;$('compilerInfo041').textContent='Installiert: '+d.current+' · Stabiler Release: '+d.version+(d.available?' · Update verfügbar':' · Aktuell')+(d.available&&!d.verifiedAsset?' · SHA-256-Digest fehlt; Ein-Klick-Update gesperrt':'');if(d.available&&d.enabled&&d.verifiedAsset){compilerCandidate041=d;$('compilerInstall041').disabled=false;}else if(d.available&&!d.enabled){$('compilerInfo041').textContent+=' · Alternativ im Terminal: '+d.command;}}catch(e){$('compilerInfo041').textContent=e.message;}
 }
 async function compilerStatusUI041(){const d=await api('/api/admin/compiler/status');$('compilerSetup041').hidden=d.enabled;$('compilerInfo041').textContent=d.state+(d.message?' · '+d.message:'');}
 function init041(){
@@ -1143,7 +1143,7 @@ function init041(){
  $('fontPickerClose041').onclick=()=>$('fontPicker041').close();$('fontPicker041').addEventListener('close',()=>{fontCleanup041();fontPickerCallback041=null;});$('fontPickerDefault041').onclick=()=>pickFont041('');
  $('fontSearch041').oninput=$('fontCategory041').onchange=()=>{fontLimit041=60;renderFontPicker041();};$('fontMore041').onclick=()=>{fontLimit041+=60;renderFontPicker041();};
  $('styleFontPick041').onclick=()=>void openFontPicker041($('styleFont').value,name=>{$('styleFont').value=name;},'Schrift des logischen Stils',true);
- $('fontSet').onclick=$('typographyOpen041').onclick=()=>void task(openTypography041);
+ $('fontSet').onclick=()=>void task(()=>openTypography041(true));$('typographyOpen041').onclick=()=>void task(()=>openTypography041(false));$('layoutOpen').onclick=()=>void designTask040(()=>openDesignDialog040('project'));
  $('typographyClose041').onclick=()=>$('typographyDialog041').close();$('bodyFontPick041').onclick=()=>void openFontPicker041($('bodyFont041').value,n=>{$('bodyFont041').value=n;},'Grundschrift wählen');$('headingFontPick041').onclick=()=>void openFontPicker041($('headingFont041').value,n=>{$('headingFont041').value=n;},'Überschriftenschrift wählen');
  $('typographyForm041').onsubmit=e=>{e.preventDefault();void task(async()=>{try{await submitTypography041();}catch(err){$('typographyStatus041').textContent=err.message;}});};
  $('fontMigrate041').onclick=()=>void task(async()=>{if(!confirm('Alle bisherigen persönlichen Schriftdateien global kopieren? Originale bleiben erhalten. Bitte Lizenzrechte prüfen.'))return;const r=await api('/api/font-migrate','POST',{});await loadFonts();await fontFiles();status(r.copied.length+' übernommen · '+r.duplicates.length+' bereits vorhanden · '+r.skipped.length+' übersprungen');if(r.skipped.length)diag(r.skipped.map(x=>x.name+': '+x.error).join('\n'));});
@@ -1170,7 +1170,7 @@ async function loadAdmin(){const d=await api('/api/admin/access'),ws=$('workspac
  if([...select.options].some(o=>o.value===prev))select.value=prev;
  for(const k of d.keys){const row=document.createElement('tr');adminCell(row,k.name+(k.role==='admin'?' (Admin)':''));adminCell(row,d.workspaces.find(w=>w.id===k.workspace)?.name||k.workspace);const expired=k.expires&&Date.parse(k.expires)<=Date.now();adminCell(row,!k.active?'Deaktiviert':expired?'Abgelaufen':'Aktiv');adminCell(row,k.expires?new Date(k.expires).toLocaleString('de-DE'):'—');adminCell(row,k.lastUsed?new Date(k.lastUsed).toLocaleString('de-DE'):'—');const a=adminCell(row,'');if(k.protected)a.textContent='Geschützt';else{const u='/api/admin/keys/'+k.id;a.append(adminButton(k.active?'Sperren':'Aktivieren',async()=>{await api(u,'PATCH',{active:!k.active});await loadAdmin();}),adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',k.name);if(name===null)return;const expires=expiryInput(k.expires);if(expires===undefined)return;await api(u,'PATCH',{name,expires});await loadAdmin();}),adminButton('Erneuern',async()=>{if(!confirm('Der alte Schlüssel wird sofort ungültig. Fortfahren?'))return;showSecret(await api(u+'/rotate','POST'));await loadAdmin();}),adminButton('Löschen',async()=>{if(!confirm('Zugang löschen? Projekte bleiben erhalten.'))return;await api(u,'DELETE');await loadAdmin();}));}ks.append(row);}
 }
-$('adminOpen').onclick=()=>void task(async()=>{clearSecret();$('adminError').textContent='';await loadAdmin();await loadAccounts036();compilerCandidate041=null;$('compilerInstall041').disabled=true;updateCandidate=null;$('updateInstall').disabled=true;$('adminDialog').showModal();try{await updateStatus();}catch(e){$('updateInfo').textContent=e.message;}});
+$('adminOpen').onclick=()=>void task(async()=>{clearSecret();$('adminError').textContent='';await loadAdmin();await loadAccounts036();compilerCandidate041=null;$('compilerInstall041').disabled=true;updateCandidate=null;$('updateInstall').disabled=true;$('adminDialog').showModal();try{await updateStatus();await compilerStatusUI041();}catch(e){$('updateInfo').textContent=e.message;}});
 $('adminClose').onclick=()=>{$('adminDialog').close();};$('adminDialog').addEventListener('close',clearSecret);
 $('workspaceForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{await api('/api/admin/workspaces','POST',{name:$('workspaceName').value,limitMiB:Number($('workspaceLimit').value)});$('workspaceName').value='';await loadAdmin();});};
 $('keyForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const value=$('keyExpiry').value;const expires=value?new Date(value).toISOString():null;showSecret(await api('/api/admin/keys','POST',{name:$('keyName').value,workspace:$('keyWorkspace').value,expires}));$('keyName').value='';$('keyExpiry').value='';await loadAdmin();});};
@@ -1179,7 +1179,7 @@ $('hideSecret').onclick=clearSecret;
 
 let updateCandidate=null;
 async function updateStatus(){const d=await api('/api/admin/update/status');$('updateInfo').textContent='Installiert: '+d.current+' · '+d.state+(d.message?' · '+d.message:'');}
-$('updateCheck').onclick=()=>void adminTask(async()=>{updateCandidate=null;$('updateInstall').disabled=true;const d=await api('/api/admin/update/check');$('updateInfo').textContent=d.available?'Verfügbar: '+d.version+' · Commit '+d.sha:'Keine neuere Version (GitHub: '+d.version+')';if(d.available){updateCandidate=d;$('updateInstall').disabled=false;}await compilerCheckUI041();});
+$('updateCheck').onclick=()=>void adminTask(async()=>{updateCandidate=null;$('updateInstall').disabled=true;try{const d=await api('/api/admin/update/check');$('updateInfo').textContent=d.available?'Verfügbar: '+d.version+' · Commit '+d.sha:'Keine neuere Version (GitHub: '+d.version+')';if(d.available){updateCandidate=d;$('updateInstall').disabled=false;}}catch(e){$('updateInfo').textContent=e.message;}await compilerCheckUI041();});
 $('updateStatus').onclick=()=>void adminTask(async()=>{await updateStatus();await compilerStatusUI041();});
 $('updateInstall').onclick=()=>void adminTask(async()=>{if(!updateCandidate||!confirm('Version '+updateCandidate.version+' installieren? Der Dienst wird kurz neu gestartet.'))return;if(dirty())await saveAll();await api('/api/admin/update','POST',{sha:updateCandidate.sha});$('updateInstall').disabled=true;updateCandidate=null;$('updateInfo').textContent='Download und Installation angefordert. Nach dem Neustart Status abrufen und die Seite neu laden.';});
 
