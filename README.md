@@ -72,3 +72,6 @@ The selected document type/design automatically generates its representative pre
 
 ### 0.4.0.1 – Hotfix
 Corrected nested select-option arrays in the design editor so every default value can be selected. Client and server now identify the field when a design choice, numeric value, font, color, text or heading setting is invalid. No change to stored design schema or deployment paths.
+
+### 0.4.0.2 – PDF export
+The PDF button is available before the first compilation. It saves edited files and compiles the selected output mode, checks that the returned blob starts with `%PDF-`, then presents an editable filename and a separate explicit save action. Uses the native save picker where supported; otherwise triggers an ordinary browser download. The Firefox download location prompt is controlled by Firefox settings. No stale preview is exported after a compile failure.

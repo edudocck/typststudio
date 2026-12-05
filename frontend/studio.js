@@ -11,7 +11,7 @@ const pdfInspect={epoch:0,page:1,pages:0,revision:'',url:null,interactive:true,s
 let editorRevision037=0;
 let editingDuringTask=false;
 async function task(fn){if(active)return;let failed=false;editingDuringTask=fn===compile||fn===saveAll;active=true;clearTimeout(timer);controls();try{await fn();}catch(e){failed=true;pending=false;status(e.message,true);}finally{active=false;editingDuringTask=false;controls();if(!failed&&(pending||($('autoSave').checked&&dirty())))schedule();}}
-function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('designOpen').disabled=active||!project;$('libraryOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!pdfUrl;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();}
+function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('designOpen').disabled=active||!project;$('libraryOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!has||!main;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();}
 function setPreview(blob){resetPDF037();if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=blob?URL.createObjectURL(blob):null;$('pdfFrame').hidden=!pdfUrl;$('emptyPreview').hidden=!!pdfUrl;if(pdfUrl)$('pdfFrame').src=pdfUrl;else $('pdfFrame').removeAttribute('src');$('previewState').textContent=pdfUrl?'Aktuell':'Keine Vorschau';$('pdfInspectOpen').hidden=!pdfUrl;if(markdownFile(current))refreshMarkdown();controls();}
 function stale(){if(pdfUrl)$('previewState').textContent='Älterer Stand';}
 function schedule(){clearTimeout(timer);pending=$('auto').checked&&!!project&&!!main;if(active)return;if(pending)timer=setTimeout(()=>{pending=false;void task(compile);},1000);else if($('autoSave').checked&&project&&dirty())timer=setTimeout(()=>void task(saveAll),1600);}
@@ -59,7 +59,7 @@ $('upload').onclick=()=>$('fileInput').click();$('fileInput').onchange=()=>{cons
 $('zipImport').onclick=()=>$('zipInput').click();$('zipInput').onchange=()=>void task(async()=>{const f=$('zipInput').files[0];$('zipInput').value='';if(!f||!await leave())return;const id=ask('Name des importierten Projekts',f.name.replace(/\.zip$/i,'').replace(/[^a-zA-Z0-9_-]/g,'-'));if(!id)return;await api('/api/projects','POST',{id,zip:await base64(f)});closeAll();await loadProjects();await switchProject(id);});
 $('zipExport').onclick=()=>void task(async()=>{await saveAll();download(await (await request(base()+'/zip')).blob(),project+'.zip');});
 $('mainFile').onchange=()=>void task(async()=>{await api(base()+'/main','PUT',{path:$('mainFile').value});await refresh();stale();status('Hauptdatei: '+main);if($('auto').checked)await compile();});
-$('save').onclick=()=>void task(saveAll);$('compile').onclick=()=>void task(compile);$('auto').checked=setting('auto')==='1';$('auto').onchange=()=>{setting('auto',$('auto').checked?'1':'0');schedule();};$('downloadSource').onclick=()=>void task(async()=>{const p=tree.some(e=>e.path===selected&&e.type==='file')?selected:current;if(!p)return;const t=tabs.get(p);if(t)download(new Blob([t.value],{type:'text/plain;charset=utf-8'}),p.split('/').at(-1));else download(await (await request(base()+'/file?raw=1&path='+encodeURIComponent(p))).blob(),p.split('/').at(-1));});$('downloadPdf').onclick=()=>void task(async()=>{if(pdfUrl)download(await (await fetch(pdfUrl)).blob(),(main||project).split('/').at(-1).replace(/\.typ$/,'')+'.pdf');});$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('preview').requestFullscreen().catch(e=>status(e.message,true));};
+$('save').onclick=()=>void task(saveAll);$('compile').onclick=()=>void task(compile);$('auto').checked=setting('auto')==='1';$('auto').onchange=()=>{setting('auto',$('auto').checked?'1':'0');schedule();};$('downloadSource').onclick=()=>void task(async()=>{const p=tree.some(e=>e.path===selected&&e.type==='file')?selected:current;if(!p)return;const t=tabs.get(p);if(t)download(new Blob([t.value],{type:'text/plain;charset=utf-8'}),p.split('/').at(-1));else download(await (await request(base()+'/file?raw=1&path='+encodeURIComponent(p))).blob(),p.split('/').at(-1));});$('downloadPdf').onclick=()=>void task(preparePdfExport0402);$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('preview').requestFullscreen().catch(e=>status(e.message,true));};
 $('fallback').oninput=()=>change($('fallback').value);$('fallback').onkeyup=position;$('fallback').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const x=$('fallback');x.setRangeText('  ',x.selectionStart,x.selectionEnd,'end');change(x.value);}};
 let chosenFont='',fontEntries=[];
 function filterFonts(){const el=$('fonts'),q=$('fontFilter').value.toLowerCase(),sel=$('fontChoice');el.replaceChildren();sel.replaceChildren(new Option('Schrift auswählen',''));for(const f of fontNames.filter(x=>x.toLowerCase().includes(q)).slice(0,400)){sel.add(new Option(f,f));const b=document.createElement('button');b.className='font'+(f===pdfInspect.family?' pdf-font-match':'');b.textContent=f;b.onclick=()=>{chosenFont=f;sel.value=f;void task(fontPreview);};el.append(b);}if([...sel.options].some(o=>o.value===chosenFont))sel.value=chosenFont;else chosenFont='';}
@@ -1010,7 +1010,64 @@ function initDesign040(){
 }
 // END DESIGN UI 040
 
-initEditor026();initMedia030();initStyles035();initAccounts036();initPDF037();initAbout038();initDesign040();
+
+// BEGIN PDF EXPORT 0402
+let pdfExport0402=null;
+function pdfExportName0402(project,mode){
+ const safe=String(project||'Dokument').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,100);
+ return safe+(mode==='lehrkraft'?'-Lehrkraft':'')+'.pdf';
+}
+function normalizePdfName0402(s){
+ const name=String(s).trim();
+ if(!name||name.length>150||/[<>:"/\\|?*\x00-\x1f]/.test(name)||/^\.+$/.test(name))throw Error('Bitte einen gültigen Dateinamen ohne Ordnerpfad eingeben.');
+ return /\.pdf$/i.test(name)?name:name+'.pdf';
+}
+async function preparePdfExport0402(){
+ if(!project||!main)return;
+ const id=project,mode=$('studioMode').value;
+ pdfExport0402=null;
+ await saveAll();status('PDF-Ausgabe wird kompiliert …');diag();markers('');
+ try{
+  const result=await api(base()+'/compile?mode='+encodeURIComponent(mode),'POST');
+  if(result.success!==true)throw Error(result.error||'PDF-Kompilierung fehlgeschlagen');
+  const response=await request(result.pdf),blob=await response.blob();
+  if(blob.size<5||await blob.slice(0,5).text()!=='%PDF-')throw Error('Der Server hat keine gültige PDF-Datei geliefert.');
+  if(id!==project||dirty()||mode!==$('studioMode').value)throw Error('Dokument wurde während des Exports geändert. Bitte erneut exportieren.');
+  setPreview(blob);pdfInspect.sourceRevision=editorRevision037;
+  diag(result.warnings||'');markers(result.warnings||'');
+  pdfExport0402={blob,id,mode};
+  $('pdfExportName0402').value=pdfExportName0402(id,mode);
+  $('pdfExportDetails0402').textContent=(mode==='lehrkraft'?'Lehrkraftversion':'Schülerversion')+' · '+Math.max(1,Math.round(blob.size/1024))+' KiB · neu kompiliert';
+  $('pdfExportMessage0402').textContent=typeof window.showSaveFilePicker==='function'?'Wähle Dateiname und Speicherort.':'Der Speicherort richtet sich nach den Download-Einstellungen des Browsers.';
+  $('pdfExportDialog0402').showModal();status('PDF erstellt – bereit zum Speichern.');
+ }catch(e){stale();diag(e.message);markers(e.message);throw e;}
+}
+async function savePdfExport0402(){
+ const data=pdfExport0402;if(!data)return;
+ const message=$('pdfExportMessage0402'),button=$('pdfExportSave0402');let name;
+ try{name=normalizePdfName0402($('pdfExportName0402').value);}catch(e){message.textContent=e.message;return;}
+ button.disabled=true;
+ try{
+  if(typeof window.showSaveFilePicker==='function'){
+   let handle;
+   try{handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:'PDF-Dokument',accept:{'application/pdf':['.pdf']}}]});}
+   catch(e){if(e.name==='AbortError'){message.textContent='Speichern abgebrochen. Du kannst erneut einen Speicherort wählen.';return;}if(!['SecurityError','NotSupportedError'].includes(e.name))throw e;}
+   if(handle){const writer=await handle.createWritable();try{await writer.write(data.blob);await writer.close();}catch(e){try{await writer.abort();}catch{}throw e;}status('PDF gespeichert: '+name);$('pdfExportDialog0402').close();return;}
+  }
+  // Synchronous download from the actual save-button click on browsers without a file picker.
+  const url=URL.createObjectURL(data.blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.append(a);
+  try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  status('PDF-Download angefordert: '+name+' – Speicherort gemäß Browser-Einstellungen.');$('pdfExportDialog0402').close();
+ }catch(e){message.textContent='Speichern fehlgeschlagen: '+e.message;}finally{button.disabled=false;}
+}
+function initPdfExport0402(){
+ $('pdfExportClose0402').onclick=()=>$('pdfExportDialog0402').close();
+ $('pdfExportForm0402').onsubmit=e=>{e.preventDefault();void savePdfExport0402();};
+ $('pdfExportDialog0402').addEventListener('close',()=>{pdfExport0402=null;});
+}
+// END PDF EXPORT 0402
+
+initEditor026();initMedia030();initStyles035();initAccounts036();initPDF037();initAbout038();initDesign040();initPdfExport0402();
 if(window.require){window.require.config({paths:{vs:PREFIX+'/monaco/vs'}});window.require(['vs/editor/editor.main'],()=>{monaco.languages.register({id:'typst'});installTypstIntelliSense(monaco);installEditorNavigation(monaco);installMarkdownCompletion(monaco);monaco.languages.setMonarchTokensProvider('typst',{tokenizer:{root:[[/\/\/.*$/,'comment'],[/\/\*/,'comment','@comment'],[/^\s*=+\s.*$/,'keyword'],[/"(?:[^"\\]|\\.)*"/,'string'],[/#[a-zA-Z_][\w-]*/,'keyword'],[/\b(?:let|set|show|import|include|if|else|for|in|return|true|false|none|auto)\b/,'keyword'],[/\b\d+(?:\.\d+)?(?:pt|cm|mm|em|%|fr)?/,'number'],[/[{}()[\]]/,'delimiter'],[/\$[^$]*\$/,'string'],[/\*[^*]+\*/,'strong']],comment:[[/[^/*]+/,'comment'],[/\*\//,'comment','@pop'],[/[/*]/,'comment']]}});monaco.languages.setLanguageConfiguration('typst',{wordPattern:/[A-Za-z_][\w-]*/g,comments:{lineComment:'//',blockComment:['/*','*/']},brackets:[['{','}'],['[',']'],['(',')']],autoClosingPairs:[{open:'(',close:')'},{open:'[',close:']'},{open:'{',close:'}'},{open:'"',close:'"'}],indentationRules:{increaseIndentPattern:/[\[{(]\s*$/,decreaseIndentPattern:/^\s*[\]})]/}});$('editorHost').hidden=false;$('fallback').hidden=true;editor=monaco.editor.create($('editorHost'),{automaticLayout:true,theme:document.documentElement.dataset.theme==='dark'?'vs-dark':'vs',model:null,minimap:{enabled:false},fontSize:14,tabSize:2,insertSpaces:true,wordWrap:'on',scrollBeyondLastLine:false,quickSuggestions:{other:'on',comments:'off',strings:'on'},suggestOnTriggerCharacters:true,tabCompletion:'on',snippetSuggestions:'inline',acceptSuggestionOnEnter:'on',wordBasedSuggestions:'off'});editor.onDidChangeCursorPosition(position);editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.KeyS,()=>void task(saveAll));editor.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Enter,()=>void task(compile));ready=true;applyEditorSettings();showEditor();},()=>status('Monaco nicht geladen; einfacher Editor aktiv',true));}controls();
 
 let identity=null;
