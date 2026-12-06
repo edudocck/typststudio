@@ -32,6 +32,20 @@ export function accessManager(BASE, legacyToken, fail) {
  function updateKey(id,d){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');return edit(s=>{const k=s.keys.find(k=>k.id===id);if(!k)throw fail(404,'Schlüssel nicht gefunden');if('active'in d){if(typeof d.active!=='boolean')throw fail(400,'Ungültiger Status');k.active=d.active;}if('name'in d)k.name=label(d.name);if('expires'in d)k.expires=expiry(d.expires);return publicKey(k);});}
  function rotate(id){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');const token=crypto.randomBytes(32).toString('hex');return edit(s=>{const k=s.keys.find(k=>k.id===id);if(!k)throw fail(404,'Schlüssel nicht gefunden');k.hash=hash(token);k.lastUsed=null;return {key:publicKey(k),token};});}
  function deleteKey(id){if(id==='bootstrap')throw fail(403,'Hauptzugang ist geschützt');return edit(s=>{const i=s.keys.findIndex(k=>k.id===id);if(i<0)throw fail(404,'Schlüssel nicht gefunden');s.keys.splice(i,1);return {deleted:true};});}
+ async function createAgent(d){
+  const name=label(d.name),expires=expiry(d.expires),token=crypto.randomBytes(32).toString('hex');
+  if(state.keys.length>=200)throw fail(409,'Maximal 200 zusätzliche Schlüssel');
+  let w,created=false;
+  if(d.workspace&&d.workspace!=='new'){w=workspace(d.workspace);}
+  else{if(state.workspaces.length>=50)throw fail(409,'Maximal 50 Arbeitsbereiche');w={id:uuid(),name,limitMiB:limit(d.limitMiB??128),created:now()};created=true;}
+  const k={id:uuid(),name,workspace:w.id,role:'user',type:'agent',active:true,expires,created:now(),lastUsed:null,hash:hash(token)};
+  const p=path.join(dir,w.id);let made=false;
+  try{
+   if(created){await fsp.mkdir(p,{mode:0o750});made=true;await fsp.mkdir(path.join(p,'projects'),{mode:0o750});await fsp.mkdir(path.join(p,'output'),{mode:0o750});}
+   edit(s=>{if(s.keys.length>=200||created&&s.workspaces.length>=50)throw fail(409,'Zugangslimit erreicht');if(created)s.workspaces.push(w);s.keys.push(k);});
+   return {key:publicKey(k),token,workspace:w};
+  }catch(e){if(made)await fsp.rm(p,{recursive:true,force:true});throw e;}
+ }
  function keysFor(id){workspace(id);return state.keys.filter(k=>k.workspace===id).map(publicKey);}
- return {authenticate,workspace,paths,quota,overview,createWorkspace,updateWorkspace,createKey,updateKey,rotate,deleteKey,usage,keysFor};
+ return {authenticate,workspace,paths,quota,overview,createWorkspace,updateWorkspace,createKey,updateKey,rotate,deleteKey,usage,keysFor,createAgent};
 }
