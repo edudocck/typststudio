@@ -1,4 +1,4 @@
-# Typst Studio 0.3.0
+# EduScriptStudio 0.5.0
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -103,3 +103,28 @@ rm -rf "$TMP"
 ```
 
 The root helper is optional and not yet tested on the live host. Existing subdomain, service, storage paths and application updater remain unchanged. Unit/isolated generator checks are not a full browser or real Typst integration test.
+
+
+## 0.5.0 – Headless document production (ESS Agent API)
+
+No OpenClaw dependency, chat integration or language-model credentials on the ESS server. A client with a normal scoped ESS Bearer API key discovers current templates, writes Typst content, compiles and receives actual binary PDFs. The web editor and all existing projects, accounts, keys, deployment paths and update mechanisms remain supported. New account creation in the existing admin dialog selects either email/password (invitation) or API key (agent). Agent-only users have no email/password and no administrator role; they are represented by their existing access-key records. Assign a new private workspace or intentionally share an existing workspace. The admin dialog also supports one-time key display, copy, key-specific connectivity test, revocation/rotation and a configuration snippet without the secret. Existing keys appear in the unified overview; the advanced key manager remains available. A shared workspace implies full access to the projects and personal library in that workspace.
+
+### Agent endpoints
+
+All calls require `Authorization: Bearer <ESS_API_KEY>` and are relative to the configured ESS deployment root (e.g. `https://claw.tm-restaurants.de/typst`). No public PDF URLs. The new `/api/agent/*` endpoints require Bearer authentication even for browser users. Existing session-based editor APIs are unchanged.
+
+- `GET /api/agent/context`: compact current catalogue, personal defaults, built-in styles, variables, compiler version and endpoint links.
+- `GET /api/agent/templates`, `GET /api/agent/templates/{id}`: catalogue and actual selected template structure, bounded source preview, exact main path, variables and styles; saved archive available through the existing library ZIP endpoint.
+- `GET /api/agent/designs`, `GET /api/agent/styles?templateId=...`: current designs and signatures. Full design data remains accessible through `GET /api/library`.
+- `GET /api/agent/instructions`, `GET /api/agent/openapi.json`, `GET /api/agent/skill`: versioned workflow guidance, OpenAPI 3.0.3 and downloadable OpenClaw-compatible SKILL.md. The same skill is available in `skills/eduscriptstudio/SKILL.md`.
+- `POST /api/agent/render`: new unique id, optional template/design/variables, one of content/source/files, mode (schueler or lehrkraft). content is available only for built-ins and adds managed imports/preamble. source is complete main file; files are optional project files with path and source or base64. Existing projects are never silently overwritten. A successful response is application/pdf with Content-Disposition and X-ESS-Project/Mode/Duration-Ms/Warnings headers. A compile failure returns JSON with retained:true, id, diagnostics and retry request. A failed initial creation does not leave a partially created project.
+- `POST /api/agent/render` with `{"id":"my-project","existing":true,"mode":"lehrkraft"}` recompiles an existing project. Edit sources or variables with the existing project APIs first. Both output modes persist separately; any source/design change invalidates both. Explicit mode downloads never fall back to an old unspecified-mode PDF.
+- `GET /api/agent/projects/{id}/pdf?mode=...`, `.../source`, `.../zip`: authenticated binary downloads. The old compiler API still returns JSON plus a mode-specific PDF path; unspecified-mode legacy PDF routes remain compatible.
+
+### Limits and compatibility
+
+Maximum 100 files per combined request, 16 MiB decoded request contents, 2 MiB per text file, existing 64 MiB per-project / workspace quota and disk reserve rules. Source preview in custom template details is limited to 128 KiB per included text file and 512 KiB total; omitted files can be retrieved via the authorized archive. Managed file paths are protected in the combined creation endpoint. Arbitrary Typst code is still generated and reviewed by the client: student/teacher logic applies only to properly marked content, not to an automatic confidentiality analysis. The global compile lock remains in place. If a render returns HTTP 422 with retained:true, fix the project and recompile rather than create duplicate projects. On the shared /typst origin, do not expose the application to untrusted browser users; a dedicated origin is preferable for public multiuser deployments.
+
+### Tests
+
+`node tests/agent050.test.cjs` checks request validation, OpenAPI and mode selection. `python3 tests/agent050.integration.py /path/to/isolated/ESS` starts a test-only server with a newly generated admin key and checks actual agent creation, catalogue, private/global templates, direct PDFs, mode isolation, edits, failed compilation, key revocation, rotation and restart persistence. The directory must be a dedicated test installation containing no production data, with real Typst, fontconfig and Poppler. Create a `.ess-test-installation` marker there to opt in. Do not point the test at production. Browser/real Typst/server installation tests must be completed on the host. Normal application update requires no new root helper, dependencies or changes to the deployment allowlist. The optional 0.4.1 compiler updater is unchanged.

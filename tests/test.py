@@ -32,7 +32,7 @@ def request(p,token=None,method='GET',data=None,expect=200,raw=False,extra=None)
 def post(p,k,d=None,expect=200):return request(p,k,'POST',d,expect)
 
 def main():
- start(); assert request('/api/status',admin)['version']=='0.4.1';request('/api/status',expect=401)
+ start(); assert request('/api/status',admin)['version']=='0.5.0';request('/api/status',expect=401)
  assert request('/api/me',admin)['workspace']['id']=='privat'
  for p in ['/','/studio.js','/studio.css']:
   assert request(p,raw=True)
@@ -40,7 +40,7 @@ def main():
  def key(w,name):return post('/api/admin/keys',admin,{'name':name,'workspace':w['id']},201)
  ka=key(wa,'A');kb=key(wb,'B');kc=key(wa,'Agent A');a,b,c=[x['token'] for x in [ka,kb,kc]]
  # New font and administrator update endpoints.
- assert request('/api/admin/update/status',admin)['current']=='0.4.1'
+ assert request('/api/admin/update/status',admin)['current']=='0.5.0'
  request('/api/admin/update/status',a,expect=403)
  request('/api/admin/update/check',a,expect=403)
  request('/api/admin/update',a,'POST',{},403)

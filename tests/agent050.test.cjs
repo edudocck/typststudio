@@ -1,0 +1,13 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const src=fs.readFileSync(path.join(__dirname,'../backend/server.mjs'),'utf8');
+const code=src.split('// BEGIN AGENT API 050')[1].split('// END AGENT API 050')[0];
+const lib=new Function('designFiles040','VERSION','fail','rel','mediaExt','mediaText','MAX','decode','fs','path',code+'\nreturn {mode050,pdfPath050,agentFiles050,agentOpenAPI050};')(['layout.typ','variablen.typ','design.json','design-logo.png'],'0.5.0',(s,m)=>Object.assign(Error(m),{status:s}),p=>{if(typeof p!=='string'||p.split('/').some(s=>!s||s.startsWith('.')))throw Error('path');return p;},/\.(typ|txt|png)$/i,/\.(typ|txt)$/i,16*1024*1024,s=>Buffer.from(s,'base64'),{readFile:async()=> 'lehrkraft\n'},path);
+assert.equal(lib.mode050(undefined),'schueler');assert.throws(()=>lib.mode050('both'));
+assert.throws(()=>lib.agentFiles050({source:'x',content:'y'}));
+assert.throws(()=>lib.agentFiles050({files:[{path:'layout.typ',source:'x'}]}));
+assert.throws(()=>lib.agentFiles050({files:[{path:'../x.typ',source:'x'}]}));
+assert.throws(()=>lib.agentFiles050({files:[{path:'a.typ',source:'x'},{path:'a.typ',source:'y'}]}));
+assert.equal(lib.agentFiles050({files:[{path:'kapitel/1.typ',source:'abc'}]}).total,3);
+assert.throws(()=>lib.agentFiles050({files:[{path:'a.typ',source:42,base64:'YQ=='}]}));
+const spec=lib.agentOpenAPI050();assert.equal(spec.openapi,'3.0.3');assert.equal(spec.components.securitySchemes.ESSKey.scheme,'bearer');assert(spec.paths['/api/agent/render'].post.responses['200'].content['application/pdf']);
+(async()=>{assert.equal(await lib.pdfPath050('/out','p','schueler'),path.join('/out','p','schueler.pdf'));assert.equal(await lib.pdfPath050('/out','p','lehrkraft'),path.join('/out','p','lehrkraft.pdf'));assert.equal(await lib.pdfPath050('/out','p'),path.join('/out','p','lehrkraft.pdf'));console.log('ESS 0.5.0 agent validation, OpenAPI and mode-path checks passed');})().catch(e=>{console.error(e);process.exitCode=1;});
