@@ -328,7 +328,7 @@ async function accountRoutes(req,res,r,m,identity){
  if(r==='/api/admin/smtp'&&m==='GET')return reply(200,{smtp:smtpPublic(accounts.smtp)});
  if(r==='/api/admin/smtp'&&m==='PUT'){const d=cleanSmtp(await accountBody(req),accounts.smtp);await editAccounts(s=>{s.smtp=d;});return reply(200,{smtp:smtpPublic(d)});}
  if(r==='/api/admin/smtp/test'&&m==='POST'){const d=await accountBody(req);await sendAccountMail(emailNorm(d.to),'Typst Studio – SMTP-Test','Der SMTP-Versand funktioniert.');return reply(200,{ok:true});}
- if(r==='/api/admin/accounts'&&m==='GET'){const users=await Promise.all(accounts.users.map(async u=>({...publicUser(u),type:'human',hasPassword:!!u.password,usedBytes:await access.usage(u.workspace),limitMiB:access.workspace(u.workspace).limitMiB,projects:(await fs.readdir(access.paths(u.workspace).root,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length})));const overview=await access.overview();for(const k of overview.keys.filter(k=>!k.protected)){const w=overview.workspaces.find(w=>w.id===k.workspace);users.push({...k,type:'agent',workspaceName:w.name,limitMiB:w.limitMiB,usedBytes:w.usedBytes,active:k.active&&accountByWorkspace(k.workspace)?.active!==false});}return reply(200,{users});}
+ if(r==='/api/admin/accounts'&&m==='GET'){const users=await Promise.all(accounts.users.map(async u=>({...publicUser(u),type:'human',hasPassword:!!u.password,usedBytes:await access.usage(u.workspace),limitMiB:access.workspace(u.workspace).limitMiB,projects:(await fs.readdir(access.paths(u.workspace).root,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length})));const overview=await access.overview();for(const k of overview.keys.filter(k=>!k.protected)){const w=overview.workspaces.find(w=>w.id===k.workspace);users.push({...k,type:'agent',workspaceName:w.name,limitMiB:w.limitMiB,usedBytes:w.usedBytes,keyActive:k.active,ownerBlocked:accountByWorkspace(k.workspace)?.active===false,active:k.active&&accountByWorkspace(k.workspace)?.active!==false});}return reply(200,{users});}
  if(r==='/api/admin/accounts'&&m==='POST'){
   const d=await accountBody(req);if(d.type==='agent'){if(d.bootstrap===true)throw fail(400,'Agenten erhalten keine Administratorrechte');return await locked(async()=>reply(201,await access.createAgent(d)));}if(d.type!==undefined&&d.type!=='human')throw fail(400,'Ungültiger Benutzertyp');const email=emailNorm(d.email),name=String(d.name||'').trim();if(!validEmail(email)||!name||name.length>100||/[\x00-\x1f]/.test(name))throw fail(400,'Name und E-Mail erforderlich');if(!accounts.smtp)throw fail(409,'SMTP zuerst konfigurieren');
   const bootstrap=d.bootstrap===true;
@@ -815,7 +815,7 @@ async function agentContext050(w){const c=await catalog040(w);return {applicatio
 async function agentTemplate050(w,id){
  const c=await catalog040(w),item=c.templates.find(t=>t.id===id);if(!item)throw fail(404,'Vorlage nicht gefunden');
  if(item.scope==='builtin'){
-  const vars=cleanVariables040({...c.preferences.variables,...templateVariables040(id)}),design=await resolveDesign040(w,c.preferences.defaultDesign);
+  const vars=cleanVariables040({...templateVariables040(id),...c.preferences.variables,titel:templateVariables040(id).titel,namensfeld:templateVariables040(id).namensfeld,deckblatt:templateVariables040(id).deckblatt,inhaltsverzeichnis:templateVariables040(id).inhaltsverzeichnis}),design=await resolveDesign040(w,c.preferences.defaultDesign);
   return {...item,main:'main.typ',variables:vars,defaultDesign:c.preferences.defaultDesign,files:Object.entries(templateContent040(id)).map(([path,source])=>({path,source})),managedFiles:[...agentProtected050].filter(x=>x!=='design-logo.png'||design.logo),styles:designStyles040(initialStyles037(),design).map(styleAgent050),styleParameters:styleParams050,supportsContent:true};
  }
  const {file}=await templateArchive040(w,id),dir=await fs.mkdtemp(path.join(BASE,'cache','agent-template-'));
@@ -871,6 +871,49 @@ async function createAgentProject050(ROOT,OUT,w,id,d){
   await saveMeta(stage,{main});await ensureStyles037(stage,w,OUT,id);await quota(stage,0);await access.quota(w,0);await fs.rename(stage,p);published=true;projectHistory041.delete(historyKey041(w,id));return p;
  }finally{if(!published)await fs.rm(stage,{recursive:true,force:true});}
 }
+
+function agentOpenAPI050(){
+ const str={type:'string'},id={type:'string',pattern:'^[a-zA-Z0-9_-]{1,80}$'},mode={type:'string',enum:modes050,default:'schueler'},object={type:'object',additionalProperties:true};
+ const error={description:'JSON error; render failures can include retained, id, mode and retry',content:{'application/json':{schema:{$ref:'#/components/schemas/Error'}}}};
+ const response=(description,schema=object,mime='application/json')=>({description,content:{[mime]:{schema}}});
+ const jsonBody=schema=>({required:true,content:{'application/json':{schema}}});
+ const param=(name,schema,where='path',required=true)=>({name,in:where,required,schema});
+ const op=(summary,success=response('Success'),extra={})=>({summary,responses:{'200':success,'400':error,'401':error,'403':error,'404':error,'409':error,'413':error,'422':error,'429':error,'507':error,default:error},...extra});
+ const file={$ref:'#/components/schemas/File'},pdf=response('PDF binary',{type:'string',format:'binary'},'application/pdf');
+ pdf.headers={'X-ESS-Project':{schema:id},'X-ESS-Mode':{schema:mode},'X-ESS-Duration-Ms':{schema:{type:'integer'}},'X-ESS-Warnings':{schema:{type:'string',enum:['true','false']}}};
+ const pathId=param('id',id),templateId=param('id',str),modeParam=param('mode',mode,'query',false),fileParam=param('path',str,'query');
+ const paths={
+  '/api/agent/context':{get:op('Discover current workspace templates, designs, defaults and built-in logical styles')},
+  '/api/agent/templates':{get:op('List available templates')},
+  '/api/agent/templates/{id}':{get:op('Get actual template source, file structure and style signatures',undefined,{parameters:[templateId]})},
+  '/api/agent/designs':{get:op('List compact design definitions')},
+  '/api/agent/styles':{get:op('List built-in or selected template style signatures',undefined,{parameters:[param('templateId',str,'query',false)]})},
+  '/api/agent/instructions':{get:op('Get versioned agent workflow instructions')},
+  '/api/agent/openapi.json':{get:op('Get this OpenAPI document')},
+  '/api/agent/render':{post:op('Create and render a project or recompile an explicitly existing project; success is binary PDF',pdf,{requestBody:jsonBody({$ref:'#/components/schemas/Render'})})},
+  '/api/agent/projects/{id}/pdf':{get:op('Download exactly the requested output mode',response('PDF binary',{type:'string',format:'binary'},'application/pdf'),{parameters:[pathId,modeParam]})},
+  '/api/agent/projects/{id}/source':{get:op('Download main Typst source',response('Typst source',{type:'string',format:'binary'},'text/plain'),{parameters:[pathId]})},
+  '/api/agent/projects/{id}/zip':{get:op('Download complete source project ZIP',response('ZIP archive',{type:'string',format:'binary'},'application/zip'),{parameters:[pathId]})},
+  '/api/me':{get:op('Check token identity and quota')},
+  '/api/status':{get:op('Check installed application and compiler versions')},
+  '/api/font-catalog':{get:op('List available font families')},
+  '/api/library':{get:op('Get full design and template library with user defaults')},
+  '/api/library/templates/{id}/zip':{get:op('Download exact saved template archive',response('ZIP',{type:'string',format:'binary'},'application/zip'),{parameters:[templateId]})},
+  '/api/projects':{get:op('List own projects')},
+  '/api/projects/{id}/tree':{get:op('List files and main file',undefined,{parameters:[pathId]})},
+  '/api/projects/{id}/file':{get:op('Read a source file',undefined,{parameters:[pathId,fileParam]}),put:op('Replace an existing or new file, invalidating both PDF modes',undefined,{parameters:[pathId],requestBody:jsonBody(file)})},
+  '/api/projects/{id}/folder':{post:op('Create project folder',undefined,{parameters:[pathId],requestBody:jsonBody({type:'object',required:['path'],properties:{path:str}})})},
+  '/api/projects/{id}/design':{get:op('Read project design and variables',undefined,{parameters:[pathId]}),put:op('Update design or document variables',undefined,{parameters:[pathId],requestBody:jsonBody({type:'object',properties:{designId:str,design:object,variables:object,applyStyles:{type:'boolean'}}})})},
+  '/api/projects/{id}/styles':{get:op('Read actual project logical styles',undefined,{parameters:[pathId]})},
+  '/api/projects/{id}/compile':{post:op('Compile and return JSON diagnostics and authenticated PDF path',undefined,{parameters:[pathId,modeParam]})}
+ };
+ return {openapi:'3.0.3',info:{title:'EduScriptStudio ESS Agent API',version:VERSION,description:'Authenticated headless document workflow. API paths are relative to the configured ESS deployment root, including its /typst prefix if present.'},servers:[{url:'../../'}],security:[{ESSKey:[]}],paths,components:{securitySchemes:{ESSKey:{type:'http',scheme:'bearer',bearerFormat:'ESS API key'}},schemas:{
+  Error:{type:'object',required:['error'],properties:{error:str,id,mode,retained:{type:'boolean'},retry:object}},
+  File:{type:'object',required:['path'],properties:{path:str,source:str,base64:{type:'string',format:'byte'}},oneOf:[{required:['source']},{required:['base64']}]},
+  Render:{type:'object',required:['id'],properties:{id,existing:{type:'boolean',default:false,description:'Recompile only; update source/design first through project API'},mode,templateId:str,designId:str,design:object,variables:object,applyStyles:{type:'boolean'},main:str,source:{type:'string',description:'Complete Typst main file including template imports'},content:{type:'string',description:'Content only, built-in templates only; ESS supplies standard imports and preamble'},files:{type:'array',maxItems:100,items:file}},description:'On new project, provide content, source or files. New IDs never overwrite existing projects. Existing:true accepts only id, mode and existing.'}
+ }}};
+}
+
 async function agentRoutes050(req,res,r,m,u,identity,bearer,ROOT,OUT){
  if(!r.startsWith('/api/agent/'))return false;
  if(!bearer)throw fail(401,'ESS API-Key erforderlich');
@@ -878,7 +921,7 @@ async function agentRoutes050(req,res,r,m,u,identity,bearer,ROOT,OUT){
  if(m==='GET'&&r==='/api/agent/context')return reply(200,await locked(()=>agentContext050(w)));
  if(m==='GET'&&r==='/api/agent/templates')return reply(200,{templates:agentTemplateList050(await catalog040(w))});
  if(m==='GET'&&r==='/api/agent/designs'){const c=await catalog040(w);return reply(200,{designs:c.designs.map(compactDesign050),defaultDesign:c.preferences.defaultDesign});}
- if(m==='GET'&&r==='/api/agent/styles')return reply(200,{styles:initialStyles037().map(styleAgent050),parameters:styleParams050,note:'Konkrete gespeicherte Vorlagen können abweichende Stile enthalten; Vorlagendetail abrufen.'});
+ if(m==='GET'&&r==='/api/agent/styles'){const ref=u.searchParams.get('templateId');if(ref){const t=await locked(()=>agentTemplate050(w,ref));return reply(200,{styles:t.styles,parameters:styleParams050,customStyles:!!t.customStyles,templateId:ref});}return reply(200,{styles:initialStyles037().map(styleAgent050),parameters:styleParams050,note:'Konkrete gespeicherte Vorlagen können abweichende Stile enthalten; Vorlagendetail abrufen.'});}
  if(m==='GET'&&r==='/api/agent/instructions')return reply(200,{version:VERSION,protocol:'ess-agent/1',instructions:agentInstructions050});
  if(m==='GET'&&r==='/api/agent/openapi.json')return reply(200,agentOpenAPI050());
  const t=r.match(/^\/api\/agent\/templates\/([^/]+)$/);if(m==='GET'&&t){let id;try{id=decodeURIComponent(t[1]);}catch{throw fail(400,'Ungültige Vorlagen-ID');}return reply(200,await locked(()=>agentTemplate050(w,id)));}

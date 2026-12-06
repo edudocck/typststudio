@@ -29,7 +29,7 @@ async function refresh(){if(!project)return;const d=await api(base()+'/tree');tr
 async function loadProjects(){const list=(await api('/api/projects')).projects;$('projects').replaceChildren(new Option('Projekt auswählen',''));for(const p of list)$('projects').add(new Option(p.id,p.id));$('projects').value=project;return list;}
 async function saveAll(){if(!project)return;let n=0;for(const [p,t] of tabs){if(t.value===t.saved)continue;const v=t.value;await api(base()+'/file','PUT',{path:p,source:v});t.saved=v;n++;}if(n)stale();renderTabs();status(n?`${n} Datei(en) gespeichert`:'Alles gespeichert');}
 async function leave(){if(!dirty())return true;if(confirm('Ungespeicherte Dateien speichern?')){await saveAll();return true;}return confirm('Ungespeicherte Änderungen verwerfen?');}
-async function switchProject(id){if(id===project)return;if(!await leave()){$('projects').value=project;return;}pending=false;closeAll();$('studioMode').value='schueler';project=id;historyUI041={undo:[],redo:[]};tree=[];main=null;collapsed.clear();setPreview(null);diag();$('projects').value=id;if(id){await refresh();if(main)await openFile(main);try{if(tree.some(e=>e.path==='stile.json')){setPreview(null);}else setPreview(await (await request(base()+'/pdf')).blob());}catch(e){if(e.status===401)throw e;if(e.status!==404){status('Projekt '+id+' geöffnet; Vorschau nicht verfügbar: '+e.message,true);return;}}}else{renderTree();$('mainFile').replaceChildren();}status(id?'Projekt '+id+' geöffnet':'Projekt auswählen');}
+async function switchProject(id){if(id===project)return;if(!await leave()){$('projects').value=project;return;}pending=false;closeAll();$('studioMode').value='schueler';project=id;historyUI041={undo:[],redo:[]};tree=[];main=null;collapsed.clear();setPreview(null);diag();$('projects').value=id;if(id){await refresh();if(main)await openFile(main);try{setPreview(await (await request(base()+'/pdf?mode=schueler')).blob());}catch(e){if(e.status===401)throw e;if(e.status!==404){status('Projekt '+id+' geöffnet; Vorschau nicht verfügbar: '+e.message,true);return;}}}else{renderTree();$('mainFile').replaceChildren();}status(id?'Projekt '+id+' geöffnet':'Projekt auswählen');}
 function markers(message){applyDiagnosticMarkers();}
 async function compile(){pending=false;if(!project||!main)return;await saveAll();const revision=editorRevision037,clean=!dirty();status('Kompiliere '+main+' …');diag();markers('');try{const r=await api(base()+'/compile?mode='+encodeURIComponent($('studioMode').value),'POST');setPreview(await (await request(r.pdf)).blob());pdfInspect.sourceRevision=clean&&revision===editorRevision037&&!dirty()?revision:-1;if(pdfInspect.sourceRevision<0)stale();if(pdfInspect.interactive)await startPDF037();if(revision!==editorRevision037||dirty())stale();diag(r.warnings||'');markers(r.warnings||'');status(`Kompiliert · ${r.duration_ms} ms · ${r.main}`);}catch(e){stale();diag(e.message);markers(e.message);status('Kompilierung fehlgeschlagen',true);}}
 function parent(){if(!selected)return '';const e=tree.find(e=>e.path===selected);return e?.type==='folder'?selected+'/':selected.includes('/')?selected.slice(0,selected.lastIndexOf('/')+1):'';}
@@ -729,10 +729,10 @@ async function enterAccount036(){
 const smtpFields={baseUrl:'smtpBaseUrl',host:'smtpHost',port:'smtpPort',mode:'smtpMode',user:'smtpUser',password:'smtpPassword',name:'smtpName',from:'smtpFrom',reply:'smtpReply'};
 async function loadAccounts036(){
  const {users}=await api('/api/admin/accounts'),{smtp}=await api('/api/admin/smtp');const rows=$('accountRows');rows.replaceChildren();
- for(const u of users){const row=document.createElement('div');row.className='account-row';const info=document.createElement('span');info.textContent=u.name+' · '+u.email+' · '+(u.active?(u.hasPassword?'Aktiv':'Eingeladen'):'Gesperrt')+' · '+u.projects+' Projekte · '+bytesLabel(u.usedBytes)+' / '+u.limitMiB+' MiB · Letzte Anmeldung: '+(u.lastLogin?new Date(u.lastLogin).toLocaleString('de-DE'):'–');row.append(info);
+ for(const u of users){if(u.type==='agent'){renderAgentAccount050(rows,u);continue;}const row=document.createElement('div');row.className='account-row';const info=document.createElement('span');info.textContent=u.name+' · E-Mail/Kennwort · '+u.email+' · '+(u.active?(u.hasPassword?'Aktiv':'Eingeladen'):'Gesperrt')+' · '+u.projects+' Projekte · '+bytesLabel(u.usedBytes)+' / '+u.limitMiB+' MiB · Letzte Anmeldung: '+(u.lastLogin?new Date(u.lastLogin).toLocaleString('de-DE'):'–');row.append(info);
  row.append(adminButton('Einladung / Reset',async()=>{await api('/api/admin/accounts/'+u.id+'/invite','POST',{});$('accountAdminStatus').textContent='E-Mail gesendet';}),adminButton('Limit',async()=>{const n=prompt('Speicherlimit (MiB)',u.limitMiB);if(n!==null){await api('/api/admin/accounts/'+u.id,'PATCH',{limitMiB:Number(n)});await loadAccounts036();}}));
  if(u.role!=='admin')row.append(adminButton(u.active?'Sperren':'Entsperren',async()=>{await api('/api/admin/accounts/'+u.id,'PATCH',{active:!u.active});await loadAccounts036();}),adminButton('Stilllegen',async()=>{if(prompt('Konto stilllegen, Projektdaten bleiben zur Sicherung erhalten. E-Mail zur Bestätigung eingeben:')===u.email){await api('/api/admin/accounts/'+u.id,'DELETE',{confirm:u.email});await loadAccounts036();}}));rows.append(row);}
- $('accountBootstrap').disabled=users.some(u=>u.role==='admin')||!!identity?.account;if($('accountBootstrap').disabled)$('accountBootstrap').checked=false;
+ $('accountBootstrap').disabled=users.some(u=>u.role==='admin')||!!identity?.account;if($('accountBootstrap').disabled)$('accountBootstrap').checked=false;accountType050();
  if(smtp)for(const [k,id] of Object.entries(smtpFields))$(id).value=k==='password'?'':smtp[k]??'';
 }
 async function loadOwnKeys(){const {keys}=await api('/api/account/keys');const rows=$('ownKeys');rows.replaceChildren();for(const k of keys){const row=document.createElement('div');row.textContent=k.name+' · '+(k.active?'Aktiv':'Gesperrt');row.append(styleButton('Widerrufen',()=>void task(async()=>{if(confirm('Schlüssel widerrufen?')){await api('/api/account/keys','DELETE',{id:k.id});await loadOwnKeys();}})));rows.append(row);}}
@@ -741,7 +741,7 @@ function initAccounts036(){
  $('forgotOpen').onclick=()=>{const email=prompt('E-Mail-Adresse',$('loginEmail').value);if(email)void task(async()=>{try{await api('/api/auth/forgot','POST',{email});$('loginError').textContent='Falls das Konto existiert, wurde ein Link angefordert.';}catch(e){$('loginError').textContent=e.message;}});};
  $('resetForm').onsubmit=e=>{e.preventDefault();void task(async()=>{const p=$('resetPassword').value;if(!passwordRules036(p)||p!==$('resetConfirm').value){$('loginError').textContent='Kennwortanforderungen oder Wiederholung nicht erfüllt.';return;}try{await api('/api/auth/reset','POST',{token:resetToken,password:p});resetToken='';$('resetPassword').value=$('resetConfirm').value='';$('resetForm').hidden=true;$('accountLogin').hidden=false;$('loginError').textContent='Kennwort gespeichert. Jetzt anmelden.';}catch(e){$('loginError').textContent=e.message;}});};
  $('resetPassword').oninput=()=>{$('passwordRules').textContent=passwordRules036($('resetPassword').value)?'Kennwort erfüllt die Anforderungen.':'Mindestens 8 Zeichen und 3 von 4 Zeichengruppen.';};
- $('accountCreate').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const r=await api('/api/admin/accounts','POST',{name:$('accountName').value,email:$('accountEmail').value,limitMiB:Number($('accountLimit').value),bootstrap:$('accountBootstrap').checked});await loadAccounts036();await loadAdmin();$('accountAdminStatus').textContent=r.mailed?'Einladung gesendet':'Konto erstellt, Mailversand fehlgeschlagen. Einladung erneut senden.';});};
+ $('accountCreate').onsubmit=e=>{e.preventDefault();void adminTask(createAccount050);};
  $('smtpForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const d={};for(const [k,id] of Object.entries(smtpFields))d[k]=k==='port'?Number($(id).value):$(id).value;await api('/api/admin/smtp','PUT',d);$('smtpPassword').value='';$('accountAdminStatus').textContent='SMTP gespeichert';});};
  $('smtpTest').onclick=()=>void adminTask(async()=>{const to=prompt('Empfänger der Testmail',$('smtpFrom').value);if(to){await api('/api/admin/smtp/test','POST',{to});$('accountAdminStatus').textContent='Testmail gesendet';}});
  $('accountOpen').onclick=()=>void task(async()=>{$('ownKeySecret').textContent='';await loadOwnKeys();$('accountDialog').showModal();});$('accountClose').onclick=()=>$('accountDialog').close();$('accountDialog').addEventListener('close',()=>{$('ownKeySecret').textContent='';$('oldPassword').value=$('newPassword').value='';});
@@ -774,7 +774,7 @@ async function pdfSources037(){
 function showNativePDF037(){pdfInspect.interactive=false;$('pdfInteractive').hidden=true;$('pdfFrame').hidden=!pdfUrl;$('pdfInspectOpen').hidden=!pdfUrl;}
 async function startPDF037(){
  if(!pdfUrl||!project)return;const epoch=pdfInspect.epoch;pdfInspect.interactive=true;
- try{const info=await api(base()+'/pdf-info');if(epoch!==pdfInspect.epoch)return;pdfInspect.revision=info.revision;pdfInspect.pages=info.pages;$('pdfPageNumber').max=String(info.pages);$('pdfPageCount').textContent='/ '+info.pages;$('pdfInteractive').hidden=false;$('pdfFrame').hidden=true;$('pdfInspectOpen').hidden=true;await loadPDFPage037(1);}
+ try{const info=await api(base()+'/pdf-info?mode='+encodeURIComponent($('studioMode').value));if(epoch!==pdfInspect.epoch)return;pdfInspect.revision=info.revision;pdfInspect.pages=info.pages;$('pdfPageNumber').max=String(info.pages);$('pdfPageCount').textContent='/ '+info.pages;$('pdfInteractive').hidden=false;$('pdfFrame').hidden=true;$('pdfInspectOpen').hidden=true;await loadPDFPage037(1);}
  catch(e){showNativePDF037();status('Interaktive Vorschau nicht verfügbar: '+e.message,true);}
 }
 function xmlPage037(xml){
@@ -785,7 +785,7 @@ function xmlPage037(xml){
 }
 async function loadPDFPage037(n){
  if(!pdfInspect.revision)return;n=Math.max(1,Math.min(pdfInspect.pages,Math.trunc(n)||1));const epoch=++pdfInspect.epoch;pdfNotice('Lade PDF-Seite '+n+' …');
- const d=await api(base()+'/pdf-page?page='+n+'&revision='+encodeURIComponent(pdfInspect.revision));if(epoch!==pdfInspect.epoch||d.revision!==pdfInspect.revision)return;
+ const d=await api(base()+'/pdf-page?page='+n+'&revision='+encodeURIComponent(pdfInspect.revision)+'&mode='+encodeURIComponent($('studioMode').value));if(epoch!==pdfInspect.epoch||d.revision!==pdfInspect.revision)return;
  const page=xmlPage037(d.xml),sheet=$('pdfSheet'),layer=$('pdfTextLayer');layer.replaceChildren();if(pdfInspect.url)URL.revokeObjectURL(pdfInspect.url);
  const raw=atob(d.png),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));pdfInspect.url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));$('pdfPageImage').src=pdfInspect.url;
  sheet.style.aspectRatio=page.width+' / '+page.height;pdfInspect.runs=page.runs;
@@ -1162,18 +1162,18 @@ function adminButton(text,fn){const b=document.createElement('button');b.type='b
 let adminBusy=false;
 async function adminTask(fn){if(adminBusy)return;adminBusy=true;$('adminError').textContent='';try{await fn();}catch(e){$('adminError').textContent=e.message;}finally{adminBusy=false;}}
 function adminCell(row,text){const c=document.createElement('td');c.textContent=text;row.append(c);return c;}
-function showSecret(r){$('newSecret').hidden=false;$('secretValue').value=r.token;$('secretValue').focus();$('secretValue').select();}
-function clearSecret(){$('secretValue').value='';$('newSecret').hidden=true;}
+function showSecret(r){$('newSecret').hidden=false;$('secretValue').value=r.token;$('secretStatus050').textContent='';$('secretValue').scrollIntoView({block:'nearest'});$('secretValue').focus();$('secretValue').select();}
+function clearSecret(){$('secretValue').value='';$('secretStatus050').textContent='';$('newSecret').hidden=true;}
 function expiryInput(current=null){const s=prompt('Ablaufdatum und Uhrzeit (lokal, JJJJ-MM-TT HH:MM; leer = unbegrenzt)',current?new Date(new Date(current).getTime()-new Date(current).getTimezoneOffset()*60000).toISOString().slice(0,16).replace('T',' '):'');if(s===null)return undefined;if(!s.trim())return null;if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s))throw Error('Bitte JJJJ-MM-TT HH:MM eingeben');const date=new Date(s.replace(' ','T'));if(!Number.isFinite(date.getTime())||date.getTime()<=Date.now())throw Error('Ablauf muss in der Zukunft liegen');return date.toISOString();}
 async function loadAdmin(){const d=await api('/api/admin/access'),ws=$('workspaceRows'),ks=$('keyRows'),select=$('keyWorkspace'),prev=select.value;ws.replaceChildren();ks.replaceChildren();select.replaceChildren();
- for(const w of d.workspaces){select.add(new Option(w.name,w.id));const row=document.createElement('tr');adminCell(row,w.name);adminCell(row,`${(w.usedBytes/1048576).toFixed(1)} / ${w.limitMiB} MiB`);const actions=adminCell(row,'');actions.append(adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',w.name);if(name===null)return;const value=prompt('Speicherlimit in MiB (16–1024)',String(w.limitMiB));if(value===null)return;await api('/api/admin/workspaces/'+w.id,'PATCH',{name,limitMiB:Number(value)});await loadAdmin();}));ws.append(row);}
- if([...select.options].some(o=>o.value===prev))select.value=prev;
- for(const k of d.keys){const row=document.createElement('tr');adminCell(row,k.name+(k.role==='admin'?' (Admin)':''));adminCell(row,d.workspaces.find(w=>w.id===k.workspace)?.name||k.workspace);const expired=k.expires&&Date.parse(k.expires)<=Date.now();adminCell(row,!k.active?'Deaktiviert':expired?'Abgelaufen':'Aktiv');adminCell(row,k.expires?new Date(k.expires).toLocaleString('de-DE'):'—');adminCell(row,k.lastUsed?new Date(k.lastUsed).toLocaleString('de-DE'):'—');const a=adminCell(row,'');if(k.protected)a.textContent='Geschützt';else{const u='/api/admin/keys/'+k.id;a.append(adminButton(k.active?'Sperren':'Aktivieren',async()=>{await api(u,'PATCH',{active:!k.active});await loadAdmin();}),adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',k.name);if(name===null)return;const expires=expiryInput(k.expires);if(expires===undefined)return;await api(u,'PATCH',{name,expires});await loadAdmin();}),adminButton('Erneuern',async()=>{if(!confirm('Der alte Schlüssel wird sofort ungültig. Fortfahren?'))return;showSecret(await api(u+'/rotate','POST'));await loadAdmin();}),adminButton('Löschen',async()=>{if(!confirm('Zugang löschen? Projekte bleiben erhalten.'))return;await api(u,'DELETE');await loadAdmin();}));}ks.append(row);}
+ for(const w of d.workspaces){select.add(new Option(w.name,w.id));const row=document.createElement('tr');adminCell(row,w.name);adminCell(row,`${(w.usedBytes/1048576).toFixed(1)} / ${w.limitMiB} MiB`);const actions=adminCell(row,'');actions.append(adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',w.name);if(name===null)return;const value=prompt('Speicherlimit in MiB (16–1024)',String(w.limitMiB));if(value===null)return;await api('/api/admin/workspaces/'+w.id,'PATCH',{name,limitMiB:Number(value)});await loadAdmin();await loadAccounts036();}));ws.append(row);}
+ if([...select.options].some(o=>o.value===prev))select.value=prev;const agentWS=$('accountWorkspace050'),previous=agentWS.value;agentWS.replaceChildren(new Option('Eigener neuer Arbeitsbereich','new'),...d.workspaces.map(w=>new Option(w.name,w.id)));agentWS.value=[...agentWS.options].some(o=>o.value===previous)?previous:'new';accountType050();
+ for(const k of d.keys){const row=document.createElement('tr');adminCell(row,k.name+(k.role==='admin'?' (Admin)':''));adminCell(row,d.workspaces.find(w=>w.id===k.workspace)?.name||k.workspace);const expired=k.expires&&Date.parse(k.expires)<=Date.now();adminCell(row,!k.active?'Deaktiviert':expired?'Abgelaufen':'Aktiv');adminCell(row,k.expires?new Date(k.expires).toLocaleString('de-DE'):'—');adminCell(row,k.lastUsed?new Date(k.lastUsed).toLocaleString('de-DE'):'—');const a=adminCell(row,'');if(k.protected)a.textContent='Geschützt';else{const u='/api/admin/keys/'+k.id;a.append(adminButton(k.active?'Sperren':'Aktivieren',async()=>{await api(u,'PATCH',{active:!k.active});await loadAdmin();await loadAccounts036();}),adminButton('Bearbeiten',async()=>{const name=prompt('Bezeichnung',k.name);if(name===null)return;const expires=expiryInput(k.expires);if(expires===undefined)return;await api(u,'PATCH',{name,expires});await loadAdmin();await loadAccounts036();}),adminButton('Erneuern',async()=>{if(!confirm('Der alte Schlüssel wird sofort ungültig. Fortfahren?'))return;showSecret(await api(u+'/rotate','POST'));await loadAdmin();await loadAccounts036();}),adminButton('Löschen',async()=>{if(!confirm('Zugang löschen? Projekte bleiben erhalten.'))return;await api(u,'DELETE');await loadAdmin();await loadAccounts036();}));}ks.append(row);}
 }
 $('adminOpen').onclick=()=>void task(async()=>{clearSecret();$('adminError').textContent='';await loadAdmin();await loadAccounts036();compilerCandidate041=null;$('compilerInstall041').disabled=true;updateCandidate=null;$('updateInstall').disabled=true;$('adminDialog').showModal();try{await updateStatus();await compilerStatusUI041();}catch(e){$('updateInfo').textContent=e.message;}});
 $('adminClose').onclick=()=>{$('adminDialog').close();};$('adminDialog').addEventListener('close',clearSecret);
-$('workspaceForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{await api('/api/admin/workspaces','POST',{name:$('workspaceName').value,limitMiB:Number($('workspaceLimit').value)});$('workspaceName').value='';await loadAdmin();});};
-$('keyForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const value=$('keyExpiry').value;const expires=value?new Date(value).toISOString():null;showSecret(await api('/api/admin/keys','POST',{name:$('keyName').value,workspace:$('keyWorkspace').value,expires}));$('keyName').value='';$('keyExpiry').value='';await loadAdmin();});};
+$('workspaceForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{await api('/api/admin/workspaces','POST',{name:$('workspaceName').value,limitMiB:Number($('workspaceLimit').value)});$('workspaceName').value='';await loadAdmin();await loadAccounts036();});};
+$('keyForm').onsubmit=e=>{e.preventDefault();void adminTask(async()=>{const value=$('keyExpiry').value;const expires=value?new Date(value).toISOString():null;showSecret(await api('/api/admin/keys','POST',{name:$('keyName').value,workspace:$('keyWorkspace').value,expires}));$('keyName').value='';$('keyExpiry').value='';await loadAdmin();await loadAccounts036();});};
 $('copySecret').onclick=async()=>{try{await navigator.clipboard.writeText($('secretValue').value);$('adminError').textContent='Schlüssel kopiert.';}catch{$('secretValue').focus();$('secretValue').select();$('adminError').textContent='Bitte Strg+C drücken.';}};
 $('hideSecret').onclick=clearSecret;
 
@@ -1184,3 +1184,50 @@ $('updateStatus').onclick=()=>void adminTask(async()=>{await updateStatus();awai
 $('updateInstall').onclick=()=>void adminTask(async()=>{if(!updateCandidate||!confirm('Version '+updateCandidate.version+' installieren? Der Dienst wird kurz neu gestartet.'))return;if(dirty())await saveAll();await api('/api/admin/update','POST',{sha:updateCandidate.sha});$('updateInstall').disabled=true;updateCandidate=null;$('updateInfo').textContent='Download und Installation angefordert. Nach dem Neustart Status abrufen und die Seite neu laden.';});
 
 init041();
+
+
+// BEGIN UNIFIED ACCOUNTS 050
+function accountType050(){
+ const agent=$('accountType050').value==='agent',own=!agent||$('accountWorkspace050').value==='new';
+ for(const [id,visible] of [['accountEmailWrap050',!agent],['accountBootstrapWrap050',!agent],['accountWorkspaceWrap050',agent],['accountExpiryWrap050',agent],['accountLimitWrap050',own]])$(id).hidden=!visible;
+ $('accountEmail').required=!agent;$('accountEmail').disabled=agent;$('accountExpiry050').disabled=!agent;$('accountWorkspace050').disabled=!agent;$('accountLimit').disabled=!own;
+ if(agent)$('accountBootstrap').checked=false;
+ $('accountCreateButton050').textContent=agent?'Benutzer anlegen / API-Key erzeugen':'Benutzer anlegen / Einladung senden';
+ $('accountCreateHint050').textContent=agent?(own?'Ein neuer eigener Arbeitsbereich wird erstellt. Der Schlüssel wird nur einmal angezeigt.':'Dieser Agent erhält Zugriff auf alle Projekte und persönlichen Vorlagen des ausgewählten Arbeitsbereichs. Bestehendes Speicherlimit bleibt erhalten.'):'E-Mail-Benutzer erhalten einen Einladungslink zur Kennwortvergabe.';
+}
+async function createAccount050(){
+ const agent=$('accountType050').value==='agent',name=$('accountName').value.trim(),d={type:agent?'agent':'human',name};
+ if(!name)throw Error('Name erforderlich');
+ if(agent){d.workspace=$('accountWorkspace050').value;const value=$('accountExpiry050').value;d.expires=value?new Date(value).toISOString():null;if(d.workspace==='new')d.limitMiB=Number($('accountLimit').value);if(d.workspace!=='new'&&!confirm('Agent erhält vollständigen Projekt- und Vorlagenzugriff auf den ausgewählten Arbeitsbereich. Fortfahren?'))return;}
+ else{d.email=$('accountEmail').value;d.limitMiB=Number($('accountLimit').value);d.bootstrap=$('accountBootstrap').checked;}
+ const r=await api('/api/admin/accounts','POST',d);
+ // Show newly issued secret before refreshing anything. It cannot be recovered later.
+ if(agent){showSecret(r);$('accountCreateHint050').textContent='Agent angelegt. Schlüssel jetzt kopieren und sicher hinterlegen.';}
+ $('accountAdminStatus').textContent=agent?'Agentischer Benutzer erstellt.':r.mailed?'Einladung gesendet':'Konto erstellt, Mailversand fehlgeschlagen. Einladung erneut senden.';
+ $('accountName').value='';$('accountEmail').value='';$('accountExpiry050').value='';
+ await loadAdmin();await loadAccounts036();
+ if(agent)$('secretValue').focus();
+}
+function renderAgentAccount050(rows,u){
+ const row=document.createElement('div');row.className='account-row';
+ const label=document.createElement('span'),expired=u.expires&&Date.parse(u.expires)<=Date.now();
+ label.textContent=u.name+' · API-Key (Agent) · '+(u.workspaceName||u.workspace)+' · '+(u.ownerBlocked?'Arbeitsbereich gesperrt':!u.keyActive?'Gesperrt':expired?'Abgelaufen':'Aktiv')+' · '+bytesLabel(u.usedBytes)+' / '+u.limitMiB+' MiB · Ablauf: '+(u.expires?new Date(u.expires).toLocaleString('de-DE'):'unbegrenzt')+' · Letzte Nutzung: '+(u.lastUsed?new Date(u.lastUsed).toLocaleString('de-DE'):'–');row.append(label);
+ const uri='/api/admin/keys/'+encodeURIComponent(u.id),reload=async()=>{await loadAdmin();await loadAccounts036();};
+ row.append(adminButton(u.keyActive?'Sperren':'Aktivieren',async()=>{await api(uri,'PATCH',{active:!u.keyActive});await reload();}),
+ adminButton('Bearbeiten',async()=>{const name=prompt('Benutzername',u.name);if(name===null)return;const expires=expiryInput(u.expires);if(expires===undefined)return;await api(uri,'PATCH',{name,expires});await reload();}),
+ adminButton('Limit',async()=>{const n=prompt('Speicherlimit des gesamten Arbeitsbereichs (MiB)',String(u.limitMiB));if(n!==null){await api('/api/admin/workspaces/'+encodeURIComponent(u.workspace),'PATCH',{limitMiB:Number(n)});await reload();}}),
+ adminButton('API-Key erneuern',async()=>{if(confirm('Der bisherige Schlüssel wird sofort ungültig. Fortfahren?')){showSecret(await api(uri+'/rotate','POST'));await reload();}}),
+ adminButton('Löschen',async()=>{if(confirm('Agentenzugang widerrufen? Projekte und Vorlagen bleiben erhalten.')){await api(uri,'DELETE');await reload();}}));
+ rows.append(row);
+}
+function init050(){
+ $('accountType050').onchange=$('accountWorkspace050').onchange=accountType050;accountType050();
+ $('testSecret050').onclick=()=>void adminTask(async()=>{
+  const secret=$('secretValue').value;if(!secret)return;const status=$('secretStatus050');status.textContent='Verbindung wird geprüft …';
+  try{const r=await fetch(PREFIX+'/api/agent/context',{headers:{Authorization:'Bearer '+secret},cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();status.textContent='Verbindung erfolgreich: ESS '+d.version+' · '+d.templates.length+' Vorlagen · '+d.designs.length+' Designs.';}catch(e){status.textContent='Verbindung fehlgeschlagen: '+e.message;}
+ });
+ $('copyAgentConfig050').onclick=async()=>{const text='ESS_BASE_URL='+location.origin+PREFIX+'\nESS_API_KEY=<sicher hinterlegter Schlüssel>\nESS_CONTEXT_PATH=/api/agent/context\nESS_RENDER_PATH=/api/agent/render';try{await navigator.clipboard.writeText(text);$('secretStatus050').textContent='Agentenkonfiguration kopiert (ohne Schlüssel).';}catch{$('secretStatus050').textContent=text;}};
+}
+// END UNIFIED ACCOUNTS 050
+
+init050();
