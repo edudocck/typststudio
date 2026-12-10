@@ -12,7 +12,7 @@ let editorRevision037=0;
 let editingDuringTask=false;
 let historyUI041={undo:[],redo:[]},fallbackUndoApplying041=false,fontCatalog041=[],fontPickerEpoch041=0,fontPickerCallback041=null,fontPickerCurrent041='',fontLimit041=60,fontObserver041=null,fontQueue041=[],fontWorking041=false,fontUrls041=new Set();
 async function task(fn){if(active)return;let failed=false;editingDuringTask=fn===compile||fn===saveAll;active=true;clearTimeout(timer);controls();try{await fn();}catch(e){failed=true;pending=false;status(e.message,true);}finally{active=false;editingDuringTask=false;controls();if(!failed&&(pending||($('autoSave').checked&&dirty())))schedule();}}
-function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('designOpen').disabled=active||!project;$('libraryOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!has||!main;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();controls041();}
+function controls(){$('adminOpen').disabled=active||!(token||cookieLogin);$('designOpen').disabled=active||!project;$('libraryOpen').disabled=active||!(token||cookieLogin);$('mediaOpen').disabled=active||!project;$('stylesOpen').disabled=active||!project;$('studioMode').disabled=active||!main;$('mdConvert').disabled=active||!markdownFile(current);const has=!!project,doc=!!current;for(const id of ['save','compile','renameProject','deleteProject','zipExport','newFile','newFolder','upload','refresh','mainFile'])$(id).disabled=active||!has;for(const id of ['move','copy','deleteFile','fileActions051'])$(id).disabled=active||!has||!selected;for(const id of ['newProject','zipImport','projects','logout','loadFonts','loadTemplates'])$(id).disabled=active||!(token||cookieLogin);for(const id of ['downloadSource'])$(id).disabled=active||!doc;$('downloadPdf').disabled=active||!has||!main;$('full').disabled=!pdfUrl;$('compile').disabled=active||!main;$('fallback').disabled=!doc||(active&&!editingDuringTask);editor?.updateOptions({readOnly:!doc||(active&&!editingDuringTask)});controls026();controls041();}
 function setPreview(blob){resetPDF037();if(pdfUrl)URL.revokeObjectURL(pdfUrl);pdfUrl=blob?URL.createObjectURL(blob):null;$('pdfFrame').hidden=!pdfUrl;$('emptyPreview').hidden=!!pdfUrl;if(pdfUrl)$('pdfFrame').src=pdfUrl;else $('pdfFrame').removeAttribute('src');$('previewState').textContent=pdfUrl?'Aktuell':'Keine Vorschau';$('pdfInspectOpen').hidden=!pdfUrl;if(markdownFile(current))refreshMarkdown();controls();}
 function stale(){if(pdfUrl)$('previewState').textContent='Älterer Stand';}
 function schedule(){clearTimeout(timer);pending=$('auto').checked&&!!project&&!!main;if(active)return;if(pending)timer=setTimeout(()=>{pending=false;void task(compile);},1000);else if($('autoSave').checked&&project&&dirty())timer=setTimeout(()=>void task(saveAll),1600);}
@@ -24,7 +24,7 @@ function renderTabs(){const root=$('tabs');root.replaceChildren();for(const [p,t
 function closeTab(p){const t=tabs.get(p);if(!t)return;if(current===p){editor?.setModel(null);current='';}t.model?.dispose();tabs.delete(p);if(!current)current=[...tabs.keys()].at(-1)||'';showEditor();renderTabs();renderTree();}
 function closeAll(){editor?.setModel(null);for(const t of tabs.values())t.model?.dispose();tabs.clear();current='';selected='';showEditor();renderTabs();}
 async function openFile(p){selected=p;if(!textFile(p)){renderTree();controls();return;}if(!tabs.has(p)){const r=await api(base()+'/file?path='+encodeURIComponent(p));tabs.set(p,{value:r.source,saved:r.source});}selectTab(p);}
-function renderTree(){const el=$('tree');el.replaceChildren();for(const e of tree){if(['stile.json','design.json'].includes(e.path))continue;const parts=e.path.split('/');if(parts.slice(0,-1).some((_,i)=>collapsed.has(parts.slice(0,i+1).join('/'))))continue;const b=document.createElement('button');b.className='treeitem'+(selected===e.path?' active':'');b.style.paddingLeft=(5+14*(parts.length-1))+'px';b.title=e.path;const icon=document.createElement('span');icon.textContent=e.type==='folder'?(collapsed.has(e.path)?'▸ 📁':'▾ 📂'):(textFile(e.path)?'▤':'◈');const name=document.createElement('span');name.className='filename';name.textContent=parts.at(-1);b.append(icon,name);if(e.path===main){const mark=document.createElement('span');mark.className='mainmark';mark.textContent='MAIN';b.append(mark);}b.onclick=()=>void task(async()=>{selected=e.path;if(e.type==='folder'){if(collapsed.has(e.path))collapsed.delete(e.path);else collapsed.add(e.path);renderTree();}else await openFile(e.path);});el.append(b);}controls();}
+function renderTree(){const el=$('tree');el.replaceChildren();for(const e of tree){if(['stile.json','design.json'].includes(e.path))continue;const parts=e.path.split('/');if(parts.slice(0,-1).some((_,i)=>collapsed.has(parts.slice(0,i+1).join('/'))))continue;const b=document.createElement('button');b.className='treeitem'+(selected===e.path?' active':'');b.type='button';b.dataset.path=e.path;b.setAttribute('role','treeitem');b.setAttribute('aria-selected',String(selected===e.path));b.setAttribute('aria-level',String(parts.length));b.setAttribute('aria-haspopup','menu');if(e.type==='folder')b.setAttribute('aria-expanded',String(!collapsed.has(e.path)));b.style.paddingLeft=(5+14*(parts.length-1))+'px';b.title=e.path;const icon=document.createElement('span');icon.textContent=e.type==='folder'?(collapsed.has(e.path)?'▸ 📁':'▾ 📂'):(textFile(e.path)?'▤':'◈');const name=document.createElement('span');name.className='filename';name.textContent=parts.at(-1);b.append(icon,name);if(e.path===main){const mark=document.createElement('span');mark.className='mainmark';mark.textContent='MAIN';b.append(mark);}b.onclick=()=>void task(async()=>{selected=e.path;if(e.type==='folder'){if(collapsed.has(e.path))collapsed.delete(e.path);else collapsed.add(e.path);renderTree();}else await openFile(e.path);});b.oncontextmenu=ev=>{ev.preventDefault();openFileMenu051(e.path,b,ev.clientX,ev.clientY);};b.onkeydown=ev=>{if(ev.key==='ContextMenu'||ev.shiftKey&&ev.key==='F10'){ev.preventDefault();const rect=b.getBoundingClientRect();openFileMenu051(e.path,b,rect.left,rect.bottom);}else if(ev.key==='F2'||ev.key==='Delete'){ev.preventDefault();runFileAction051(e.path,ev.key==='F2'?'rename':'delete');}};el.append(b);}controls();}
 async function refresh(){if(!project)return;const d=await api(base()+'/tree');tree=d.files;main=d.main;const s=$('mainFile');s.replaceChildren();for(const f of tree.filter(e=>e.type==='file'&&e.path.endsWith('.typ')&&!['stile.typ','layout.typ','variablen.typ'].includes(e.path))){const o=new Option(f.path,f.path);s.add(o);}if(main)s.value=main;renderTree();await refreshHistory041();}
 async function loadProjects(){const list=(await api('/api/projects')).projects;$('projects').replaceChildren(new Option('Projekt auswählen',''));for(const p of list)$('projects').add(new Option(p.id,p.id));$('projects').value=project;return list;}
 async function saveAll(){if(!project)return;let n=0;for(const [p,t] of tabs){if(t.value===t.saved)continue;const v=t.value;await api(base()+'/file','PUT',{path:p,source:v});t.saved=v;n++;}if(n)stale();renderTabs();status(n?`${n} Datei(en) gespeichert`:'Alles gespeichert');}
@@ -54,8 +54,67 @@ $('renameProject').onclick=()=>void task(async()=>{const id=ask('Neuer Projektna
 $('deleteProject').onclick=()=>void task(async()=>{if(!confirm('Projekt '+project+' mit allen Dateien endgültig löschen?'))return;await api(base(),'DELETE');closeAll();project='';tree=[];main=null;setPreview(null);await loadProjects();renderTree();$('mainFile').replaceChildren();diag();});
 $('newFile').onclick=()=>void task(async()=>{const p=ask('Dateipfad (Ordner muss existieren)',parent()+'kapitel.typ');if(!p)return;await api(base()+'/file','POST',{path:p,source:''});stale();await refresh();if(textFile(p))await openFile(p);schedule();});
 $('newFolder').onclick=()=>void task(async()=>{const p=ask('Ordnerpfad',parent()+'kapitel');if(!p)return;await api(base()+'/folder','POST',{path:p});await refresh();});
-async function move(copy=false){if(!selected)return;const from=selected,to=ask(copy?'Kopie unter Dateipfad':'Neuer Dateipfad',(copy?from.replace(/(\.[^/.]+)?$/,(_,ext)=>'-kopie'+(ext||'')):from));if(!to||to===from)return;await saveAll();await api(base()+(copy?'/copy':'/move'),'POST',{from,to});if(!copy)for(const p of [...tabs.keys()])if(p===from||p.startsWith(from+'/'))closeTab(p);selected=to;stale();await refresh();if(tree.some(e=>e.path===to&&e.type==='file')&&textFile(to))await openFile(to);status('Dateioperation erfolgreich. Include-Pfade ggf. anpassen.');schedule();}
-$('move').onclick=()=>void task(()=>move());$('copy').onclick=()=>void task(()=>move(true));$('deleteFile').onclick=()=>void task(async()=>{const p=selected;if(!p||!confirm(p+' endgültig löschen?'))return;const folder=tree.find(e=>e.path===p)?.type==='folder';await api(base()+(folder?'/folder':'/file'),'DELETE',{path:p});for(const k of [...tabs.keys()])if(k===p||k.startsWith(p+'/'))closeTab(k);selected='';stale();await refresh();schedule();});
+
+// BEGIN FILE ACTIONS 051
+const fileManaged051=new Set(['layout.typ','variablen.typ','stile.typ','design.json','stile.json','design-logo.png']);
+function renamePath051(from,name){if(typeof name!=='string'||!name.trim()||name.trim().startsWith('.')||name.trim().length>120||/[\/\\:\x00-\x1f\x7f]/.test(name))throw Error('Ungültiger Dateiname (kein Pfad).');return from.slice(0,from.lastIndexOf('/')+1)+name.trim();}
+function inFileTree051(candidate,root){return candidate===root||candidate.startsWith(root+'/');}
+function fileTarget051(from,to,copy){if(typeof to!=='string'||!to||to.length>500||to.split('/').length>16||to.split('/').some(s=>!s||s.startsWith('.')||s.length>120||/[\\:\x00-\x1f\x7f]/.test(s)))throw Error('Ungültiger Zielpfad.');if(from===to)return false;if(inFileTree051(to,from))throw Error('Ziel liegt im Quellordner.');if(fileManaged051.has(to))throw Error('Reservierter Systemdateiname.');if(!copy&&from===main&&!to.endsWith('.typ'))throw Error('Die Hauptdatei muss eine .typ-Datei bleiben.');return true;}
+let fileMenuState051=null;
+function closeFileMenu051(restore=false){const state=fileMenuState051;fileMenuState051=null;$('fileMenu051').hidden=true;$('fileMenu051').replaceChildren();if(restore&&state){const row=[...$('tree').querySelectorAll('[data-path]')].find(x=>x.dataset.path===state.path);(row||$('fileActions051')).focus();}}
+function openFileMenu051(path,anchor,x,y){
+ if(active||!project||!tree.some(e=>e.path===path))return;
+ closeFileMenu051();selected=path;for(const b of $('tree').querySelectorAll('[data-path]')){const on=b.dataset.path===path;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on));}controls();
+ const menu=$('fileMenu051');fileMenuState051={path,project};const title=document.createElement('span');title.className='file-menu-title051';title.textContent=path;menu.append(title);
+ for(const [action,label] of [['rename','Umbenennen (F2)'],['copy','Duplizieren'],['move','Verschieben'],['delete','Löschen (Entf)']]){
+  const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=label;b.dataset.action=action;
+  if(action==='delete')b.className='danger051';if(fileManaged051.has(path)&&action!=='copy')b.disabled=true;
+  b.onclick=()=>runFileAction051(path,action);menu.append(b);
+ }
+ if(fileManaged051.has(path)){const note=document.createElement('span');note.className='file-menu-title051';note.textContent='Verwaltete ESS-Datei – geschützt';menu.append(note);}
+ menu.hidden=false;menu.style.left='0px';menu.style.top='0px';const rect=menu.getBoundingClientRect();menu.style.left=Math.max(4,Math.min(x,window.innerWidth-rect.width-4))+'px';menu.style.top=Math.max(4,Math.min(y,window.innerHeight-rect.height-4))+'px';menu.querySelector('button:not(:disabled)')?.focus();
+}
+function runFileAction051(path,action){
+ const expected=project;closeFileMenu051();
+ if(active||!expected)return;
+ void task(async()=>{if(project!==expected||!tree.some(e=>e.path===path))return;selected=path;if(action==='delete')await deleteFile051(path);else await move(action==='copy',action==='rename',path);});
+}
+async function fileReferenceWarning051(path){
+ try{const data=await api(base()+'/media');const refs=[];for(const file of data.files||[])if(inFileTree051(file.path,path))for(const r of file.references||[])if(!inFileTree051(r.file,path))refs.push(r.file+':'+r.line+' → '+file.path);
+ const unique=[...new Set(refs)];return unique.length?'\n\nWARNUNG: '+unique.length+' statische Referenz(en):\n'+unique.slice(0,8).join('\n')+(unique.length>8?'\n…':'')+'\nImport-/Include- und Medienpfade anschließend prüfen.':'';
+ }catch(e){return '\n\nReferenzprüfung nicht verfügbar: '+e.message+'\nDateiverweise bitte manuell prüfen.';}
+}
+async function move(copy=false,rename=false,from=selected){
+ if(!from||!tree.some(e=>e.path===from))return;
+ if(!copy&&fileManaged051.has(from))throw Error('Verwaltete ESS-Datei kann nicht umbenannt oder verschoben werden.');
+ const folder=tree.find(e=>e.path===from)?.type==='folder',leaf=from.split('/').at(-1);
+ const proposed=copy?(folder?from+'-kopie':from.replace(/(\.[^/.]+)?$/,(_,ext)=>'-kopie'+(ext||''))):rename?leaf:from;
+ const input=ask(copy?'Kopie unter Dateipfad':rename?'Neuer Dateiname / Ordnername':'Neuer Dateipfad (Zielordner muss existieren)',proposed);if(!input)return;
+ const to=rename?renamePath051(from,input):input;if(!fileTarget051(from,to,copy))return;
+ if(tree.some(e=>e.path===to))throw Error('Ziel existiert bereits.');
+ await saveAll();if(!copy){const warning=await fileReferenceWarning051(from);const extra=from===main||main&&inFileTree051(main,from)?'\nDie MAIN-Zuordnung bleibt erhalten.':'';if((warning||extra)&&!confirm(from+' → '+to+extra+warning+'\n\nFortfahren?'))return;}
+ await api(base()+(copy?'/copy':'/move'),'POST',{from,to});
+ if(!copy){for(const p of [...tabs.keys()])if(inFileTree051(p,from))closeTab(p);for(const p of [...collapsed])if(inFileTree051(p,from)){collapsed.delete(p);collapsed.add(to+p.slice(from.length));}}
+ selected=to;for(const p of [...collapsed])if(to.startsWith(p+'/'))collapsed.delete(p);setPreview(null);await refresh();
+ if(tree.some(e=>e.path===to&&e.type==='file')&&textFile(to))await openFile(to);else if(!copy&&main&&inFileTree051(main,to))await openFile(main);
+ status('Dateioperation erfolgreich. Statische und dynamische Dateiverweise ggf. anpassen.');schedule();
+}
+async function deleteFile051(p=selected){
+ if(!p||!tree.some(e=>e.path===p))return;if(fileManaged051.has(p))throw Error('Verwaltete ESS-Datei ist geschützt.');
+ await saveAll();const folder=tree.find(e=>e.path===p)?.type==='folder',warning=await fileReferenceWarning051(p);
+ const isMain=main&&inFileTree051(main,p);if(!confirm(p+(folder?' mit allen enthaltenen Dateien':'')+' endgültig löschen?'+(isMain?'\nWARNUNG: Die Hauptdatei wird gelöscht.':'')+warning+'\nDynamische Referenzen können fehlen.'))return;
+ await api(base()+(folder?'/folder':'/file'),'DELETE',{path:p});for(const k of [...tabs.keys()])if(inFileTree051(k,p))closeTab(k);for(const k of [...collapsed])if(inFileTree051(k,p))collapsed.delete(k);selected='';setPreview(null);await refresh();if(isMain&&main)await openFile(main);schedule();
+}
+$('move').onclick=()=>void task(()=>move());$('copy').onclick=()=>void task(()=>move(true));$('deleteFile').onclick=()=>void task(()=>deleteFile051());
+function initFileMenu051(){
+ const menu=$('fileMenu051');$('fileActions051').onclick=()=>{const r=$('fileActions051').getBoundingClientRect();openFileMenu051(selected,$('fileActions051'),r.left,r.bottom);};
+ document.addEventListener('pointerdown',e=>{if(fileMenuState051&&!menu.contains(e.target))closeFileMenu051();});
+ document.addEventListener('focusin',e=>{if(fileMenuState051&&!menu.contains(e.target))closeFileMenu051();});
+ document.addEventListener('keydown',e=>{if(!fileMenuState051)return;if(e.key==='Escape'){e.preventDefault();closeFileMenu051(true);return;}if(e.key==='Tab'){closeFileMenu051();return;}if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();const items=[...menu.querySelectorAll('button:not(:disabled)')],i=items.indexOf(document.activeElement);if(items.length)items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}});
+ window.addEventListener('resize',()=>closeFileMenu051());document.addEventListener('scroll',e=>{if(fileMenuState051&&!menu.contains(e.target))closeFileMenu051();},true);
+}
+// END FILE ACTIONS 051
+
 $('upload').onclick=()=>$('fileInput').click();$('fileInput').onchange=()=>{const files=[...$('fileInput').files],dir=parent().replace(/\/$/,'');$('fileInput').value='';void task(()=>uploadMediaFiles(files,dir));};
 $('zipImport').onclick=()=>$('zipInput').click();$('zipInput').onchange=()=>void task(async()=>{const f=$('zipInput').files[0];$('zipInput').value='';if(!f||!await leave())return;const id=ask('Name des importierten Projekts',f.name.replace(/\.zip$/i,'').replace(/[^a-zA-Z0-9_-]/g,'-'));if(!id)return;await api('/api/projects','POST',{id,zip:await base64(f)});closeAll();await loadProjects();await switchProject(id);});
 $('zipExport').onclick=()=>void task(async()=>{await saveAll();download(await (await request(base()+'/zip')).blob(),project+'.zip');});
@@ -847,17 +906,39 @@ function designField040(label,type,opts=[],value){
  const wrap=document.createElement('label');wrap.textContent=label;let el;
  if(type==='select'){el=document.createElement('select');const labels={inherit:'Dokumentstandard',regular:'Normal',medium:'Mittel',bold:'Fett',none:'Keine',left:'Links',center:'Zentriert',right:'Rechts',outline:'Outline',color:'Farbig',mono:'Schwarz-Weiß',symbol:'Textsymbole'};for(const v of opts.flat())el.add(new Option(labels[v]||v,v));el.required=true;}
  else if(type==='textarea'){el=document.createElement('textarea');el.rows=3;el.maxLength=1000;}
- else{el=document.createElement('input');el.type=type==='font'?'text':type;if(type==='number'){el.min=opts[0];el.max=opts[1];el.step=opts[2];el.required=true;}else if(type==='font'){el.readOnly=true;el.maxLength=120;el.required=true;}else if(type==='text')el.maxLength=500;}
+ else{el=document.createElement('input');el.type=type==='font'?'text':type;if(type==='number'){el.min=opts[0];el.max=opts[1];el.step=label==='Gliederungstiefe'?'1':'any';el.required=true;}else if(type==='font'){el.readOnly=true;el.maxLength=120;el.required=true;}else if(type==='text')el.maxLength=500;}
  if(type==='checkbox')el.checked=!!value;else el.value=value??'';
  if(type==='checkbox'){wrap.textContent='';wrap.append(el,document.createTextNode(' '+label));wrap.classList.add('design-check040');}else {wrap.append(el);if(type==='font'){const btn=document.createElement('button');btn.type='button';btn.textContent='Schrift auswählen';btn.onclick=()=>void openFontPicker041(el.value,name=>{el.value=name;if(label==='Überschriftenschrift'){for(let i=0;i<4;i++){const field=designUI040.fields.get('h'+i+'.font');if(field)field.el.value=name;}}el.dispatchEvent(new Event('input',{bubbles:true}));},label);wrap.append(btn);}}
  return {wrap,el,type,label};
 }
-function designReadField040(f){if(f.type==='select'&&(!f.el.value||f.el.selectedIndex<0))throw Error(f.label+': Bitte eine gültige Auswahl treffen.');if(f.type==='number'&&(!f.el.value||!f.el.validity.valid))throw Error(f.label+': Bitte eine Zahl zwischen '+f.el.min+' und '+f.el.max+' eingeben.');if(f.type==='font'&&!f.el.value.trim())throw Error(f.label+': Schriftfamilie erforderlich.');return f.type==='checkbox'?f.el.checked:f.type==='number'?Number(f.el.value):f.el.value;}
+// BEGIN DESIGN VALIDATION 051
+function fieldError051(f,message){
+ f.el.setAttribute('aria-invalid','true');f.wrap.classList.add('invalid051');
+ for(let p=f.wrap.closest('details');p;p=p.parentElement?.closest('details'))p.open=true;
+ f.el.focus({preventScroll:true});f.el.scrollIntoView({block:'center',behavior:'auto'});
+ throw Error(f.label+': '+message);
+}
+function clearField051(f){f.el.removeAttribute('aria-invalid');f.wrap.classList.remove('invalid051');}
+function applyNumericRule051(field,rule){if(!rule||field.type!=='number')return;field.el.min=String(rule.min);field.el.max=String(rule.max);field.el.step=String(rule.step);}
+function designReadField040(f){
+ clearField051(f);
+ if(f.type==='select'&&(!f.el.value||f.el.selectedIndex<0))fieldError051(f,'Bitte eine gültige Auswahl treffen.');
+ if(f.type==='number'){
+  const n=Number(f.el.value),min=Number(f.el.min),max=Number(f.el.max);
+  if(!f.el.value.trim()||!Number.isFinite(n)||f.el.validity.badInput||n<min||n>max)fieldError051(f,'Bitte eine Zahl zwischen '+min+' und '+max+' eingeben.');
+  if(f.el.step==='1'&&!Number.isInteger(n))fieldError051(f,'Bitte eine ganze Zahl eingeben.');
+  return n;
+ }
+ if(f.type==='font'&&!f.el.value.trim())fieldError051(f,'Schriftfamilie erforderlich.');
+ if(['text','textarea'].includes(f.type)&&f.el.maxLength>=0&&f.el.value.length>f.el.maxLength)fieldError051(f,'Maximal '+f.el.maxLength+' Zeichen.');
+ return f.type==='checkbox'?f.el.checked:f.el.value;
+}
+// END DESIGN VALIDATION 051
 function designGroup040(host,title,open=false){const el=document.createElement('details');el.open=open;const sum=document.createElement('summary');sum.textContent=title;const fields=document.createElement('div');fields.className='design-fields040';el.append(sum,fields);host.append(el);return fields;}
 function designRenderFields040(){
  const host=$('designFields040'),d=designUI040.design;host.replaceChildren();designUI040.fields.clear();if(!d)return;
- for(const [group,fields] of designFieldGroups040){const grid=designGroup040(host,group,group==='Seite'||group==='Schrift und Absätze');for(const [key,label,type,...opts] of fields){const field=designField040(label,type,opts,d[key]);designUI040.fields.set(key,field);grid.append(field.wrap);}}
- const headings=designGroup040(host,'Überschriften (4 Ebenen)');for(let i=0;i<4;i++){const title=document.createElement('strong');title.textContent='Ebene '+(i+1);title.className='design-level040';headings.append(title);for(const [key,label,type,...opts] of [['font','Schrift','font'],['weight','Schriftgewicht','select',['regular','medium','bold']],['numbering','Nummerierung','select',['inherit','none','1.','1.1','I.']],['size','Größe (pt)','number',6,64,.5],['color','Farbe','color'],['above','Abstand davor (pt)','number',0,36,.5],['below','Abstand danach (pt)','number',0,36,.5]]){const field=designField040(label,type,opts,d.headings[i][key]??(key==='font'?d.headingFont:key==='weight'?'bold':key==='numbering'?'inherit':undefined));designUI040.fields.set('h'+i+'.'+key,field);headings.append(field.wrap);}}
+ for(const [group,fields] of designFieldGroups040){const grid=designGroup040(host,group,group==='Seite'||group==='Schrift und Absätze');for(const [key,label,type,...opts] of fields){const field=designField040(label,type,opts,d[key]);applyNumericRule051(field,designUI040.catalog?.numericSchema?.fields?.[key]);if(key==='header'||key==='footer')field.el.maxLength=400;designUI040.fields.set(key,field);grid.append(field.wrap);}}
+ const headings=designGroup040(host,'Überschriften (4 Ebenen)');for(let i=0;i<4;i++){const title=document.createElement('strong');title.textContent='Ebene '+(i+1);title.className='design-level040';headings.append(title);for(const [key,label,type,...opts] of [['font','Schrift','font'],['weight','Schriftgewicht','select',['regular','medium','bold']],['numbering','Nummerierung','select',['inherit','none','1.','1.1','I.']],['size','Größe (pt)','number',6,64,.5],['color','Farbe','color'],['above','Abstand davor (pt)','number',0,36,.5],['below','Abstand danach (pt)','number',0,36,.5]]){const field=designField040(label,type,opts,d.headings[i][key]??(key==='font'?d.headingFont:key==='weight'?'bold':key==='numbering'?'inherit':undefined));applyNumericRule051(field,designUI040.catalog?.numericSchema?.headings?.[key]);field.label='Ebene '+(i+1)+' – '+field.label;designUI040.fields.set('h'+i+'.'+key,field);headings.append(field.wrap);}}
  designLogo040();
 }
 function designRead040(){
@@ -866,7 +947,7 @@ function designRead040(){
 function designLogo040(){const img=$('designLogoPreview040');img.hidden=!designUI040.design?.logo;if(!img.hidden)img.src='data:image/png;base64,'+designUI040.design.logo;else img.removeAttribute('src');}
 function variableRender040(v){
  designUI040.vars=clone040(v||{});const host=$('variableFields040');host.replaceChildren();designUI040.variables.clear();designUI040.extra.clear();$('variableExtra040').replaceChildren();
- for(const [key,label,type] of variableFieldsUI040){const field=designField040(label,type||(['absender','empfaenger'].includes(key)?'textarea':'text'),[],designUI040.vars[key]);designUI040.variables.set(key,field);host.append(field.wrap);}
+ for(const [key,label,type] of variableFieldsUI040){const field=designField040(label,type||(['absender','empfaenger'].includes(key)?'textarea':'text'),[],designUI040.vars[key]);if(field.type==='text')field.el.maxLength=300;designUI040.variables.set(key,field);host.append(field.wrap);}
  const known=new Set(variableFieldsUI040.map(x=>x[0]));for(const [key,value] of Object.entries(designUI040.vars))if(!known.has(key))variableAdd040(key,value);
 }
 function variableAdd040(key='',value=''){
@@ -877,8 +958,9 @@ function variableRead040(){
  for(const {k,value,v:val} of designUI040.extra.values()){const key=k.value.trim();if(!key||!(/^[a-z][a-z0-9_-]{0,39}$/.test(key))||Object.hasOwn(v,key)||['constructor','prototype','__proto__'].includes(key))throw Error('Ungültiger oder doppelter Variablenname: '+key);v[key]=val.value;}return v;
 }
 function designChoose040(ref){
- const item=designUI040.catalog.designs.find(d=>d.id===ref);if(!item)throw Error('Design nicht gefunden');designUI040.ref=ref;designUI040.design=clone040(item.design);$('designChoice040').value=ref;designRenderFields040();renderDesignChoices040();$('designUpdateSaved040').hidden=!canEditLibrary040(item);designPreviewStale040();scheduleDesignPreview040();
+ const item=designUI040.catalog.designs.find(d=>d.id===ref);if(!item)throw Error('Design nicht gefunden');designUI040.ref=ref;designUI040.design=clone040(item.design);$('designChoice040').value=ref;designRenderFields040();renderDesignChoices040();showDesignRepair051(item);$('designUpdateSaved040').hidden=!canEditLibrary040(item);designPreviewStale040();scheduleDesignPreview040();
 }
+function showDesignRepair051(item){const note=$('designRepair051');const issues=designUI040.catalog?.invalidDesigns||[];const repairs=item?.repairs||[];note.textContent=[repairs.length?'Gespeicherte Zahlenwerte korrigiert (erst beim Speichern dauerhaft): '+repairs.map(r=>r.field+' → '+r.replacement).join(', '):'',issues.length?'Nicht verwendbare gespeicherte Designs bleiben unverändert: '+issues.map(r=>r.name+' ('+r.error+')').join('; '):''].filter(Boolean).join('\n');note.hidden=!note.textContent;}
 function renderDesignChoices040(){
  const host=$('designChoices040');host.replaceChildren();for(const item of designUI040.catalog.designs.filter(x=>x.scope==='builtin')){
   const btn=document.createElement('button');btn.type='button';btn.className='design-preset040'+(item.id===designUI040.ref?' selected040':'');btn.setAttribute('aria-pressed',String(item.id===designUI040.ref));const title=document.createElement('strong');title.textContent=item.name;
@@ -941,7 +1023,7 @@ async function designSave040(update=false,forceName=null,forceScope=null){
 async function designSubmit040(){
  const mode=designUI040.mode,tid=selectedTemplate040();
  if(mode==='new'){
-  const id=$('projectName040').value.trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(id))throw Error('Projektname: Buchstaben, Zahlen, - und _');
+  const id=$('projectName040').value.trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(id))fieldError051({el:$('projectName040'),wrap:$('projectNameWrap040'),label:'Projektname'},'Buchstaben, Zahlen, - und _ (1–80 Zeichen).');
   if(!await leave())return;
   const item=templateItem040(),data={id,templateId:tid};if(item.scope==='builtin'||$('snapshotOverride040').checked){data.design=designRead040();data.variables=variableRead040();data.applyStyles=$('designApplyStyles040').checked;}
   await api('/api/projects','POST',data);closeAll();await loadProjects();await switchProject(id);$('designDialog040').close();status('Projekt '+id+' angelegt.');
@@ -989,7 +1071,7 @@ function initDesign040(){
  $('designClose040').onclick=()=>$('designDialog040').close();$('designDialog040').addEventListener('close',()=>{designClearPreview040();designUI040.catalog=null;$('libraryGlobal040').checked=false;$('designLogoInput040').value='';});
  for(const [mode,id] of [['new','designTabNew040'],['project','designTabProject040'],['library','designTabLibrary040'],['defaults','designTabDefaults040']])$(id).onclick=()=>void designTask040(()=>showDesignMode040(mode));
  $('designChoice040').onchange=()=>{if(!designUI040.loading){try{designChoose040($('designChoice040').value);}catch(e){designStatus040(e.message,true);}}};$('templateChoice040').onchange=()=>{try{setTemplate040($('templateChoice040').value,true);}catch(e){designStatus040(e.message,true);}};$('snapshotOverride040').onchange=()=>{updateSnapshot040();designPreviewStale040();scheduleDesignPreview040();};
- $('designForm040').addEventListener('input',designPreviewStale040);
+ $('designForm040').addEventListener('input',e=>{e.target.removeAttribute('aria-invalid');e.target.closest('label')?.classList.remove('invalid051');designPreviewStale040();});
  $('designForm040').onsubmit=e=>{e.preventDefault();void designTask040(designSubmit040);};
  $('designSaveCopy040').onclick=()=>void designTask040(async()=>{const r=await designSave040(false);if(r)designStatus040('Design gespeichert: '+r.name);});$('designUpdateSaved040').onclick=()=>void designTask040(async()=>{const r=await designSave040(true);if(r)designStatus040('Design aktualisiert: '+r.name);});
  $('designExport040').onclick=()=>{try{download(new Blob([JSON.stringify({version:1,name:designItem040()?.name||'Mein Design',design:designRead040()},null,2)],{type:'application/json'}),'design.json');}catch(e){designStatus040(e.message,true);}};
@@ -1231,3 +1313,5 @@ function init050(){
 // END UNIFIED ACCOUNTS 050
 
 init050();
+
+initFileMenu051();

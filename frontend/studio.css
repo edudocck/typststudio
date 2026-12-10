@@ -25,3 +25,14 @@
 
 /* ESS 0.5.0 unified account form */
 #accountCreate [hidden],#accountCreateHint050[hidden],#newSecret[hidden]{display:none!important}#accountCreateHint050{font-size:.9rem;opacity:.9}#newSecret{margin:12px 0;padding:12px;border:1px solid #287d85;border-radius:8px;overflow-wrap:anywhere}#secretStatus050{white-space:pre-wrap}#adminDialog details>summary{cursor:pointer;font-weight:600;margin:12px 0}
+
+/* ESS 0.5.1 */
+#fileMenu051[hidden],#designRepair051[hidden],#workspace .actions button[hidden]{display:none!important}
+#fileMenu051{position:fixed;z-index:1000;min-width:190px;max-width:min(330px,calc(100vw - 8px));max-height:calc(100vh - 8px);overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0004;padding:5px}
+#fileMenu051 button{display:block;width:100%;text-align:left;background:transparent;border:0;padding:8px 10px;border-radius:4px}
+#fileMenu051 button:hover:not(:disabled),#fileMenu051 button:focus-visible{background:var(--selected)}
+#fileMenu051 button.danger051{color:var(--error)}
+.file-menu-title051{display:block;padding:5px 10px;color:var(--muted);font-size:11px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+#designForm040 .invalid051{color:var(--error)}
+#designForm040 [aria-invalid=true]{border:2px solid var(--error)!important;outline:1px solid var(--error);outline-offset:1px}
+#designRepair051{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--accent);padding:6px 8px;font-size:12px}
