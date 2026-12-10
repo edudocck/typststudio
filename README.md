@@ -1,4 +1,4 @@
-# EduScriptStudio 0.5.1
+# EduScriptStudio 0.5.2
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -137,3 +137,8 @@ The backend publishes one numeric schema in GET /api/library (numericSchema.fiel
 The file tree supports right-click, Shift+F10 / context-menu key, F2 rename, Delete with confirmation, and a visible Weitere button. Rename takes a basename; move and duplicate take a project-relative path. Existing tabs are saved before operations. Managed root layout/style/variable files are protected against rename, move and delete in the file-tree UI (the existing general file API remains compatible); copying is allowed. The backend preserves MAIN across rename/move, with rollback if metadata update fails. A reference-only audit (GET /api/projects/{id}/references?path=...) reports static incoming and outgoing references, without hashing media. Imports and dynamic references are NOT automatically rewritten. The user receives a warning and can adjust affected files. Logische Stile and Medienbibliothek are now directly below the file tree.
 
 Regression tests: node tests/editor051.test.cjs checks all 28 built-in template/design combinations, frontend/backend numeric constraints, valid fractional values, saved-design repair and file path logic. Real compiler testing: use the isolated test install and run python3 tests/editor051.integration.py /path/to/isolated/ESS (requires .ess-test-installation marker, actual Typst, fontconfig and Poppler). Browser interaction and the real host installation must still be verified. No changes to the deployment helper or dependencies.
+
+
+## 0.5.2 – Single document title
+
+All seven built-in templates and the agent content renderer share one conditional preamble. Without a cover it outputs only requested name field and table of contents, not a document title or subtitle. The title belongs to the content (the built-in sample uses the title variable; a business letter uses its subject). With a cover, the existing cover and its subtitle remain intact. Agents supply the heading once and replace sample content rather than append to it. Existing project and custom snapshot sources are not automatically rewritten. The generated layout function remains byte-compatible with earlier versions, so existing design checks are unaffected. The current agent instructions and downloadable skill describe the title rule.
