@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.5.0';
+const exec=promisify(execFile), BASE=path.dirname(path.dirname(fileURLToPath(import.meta.url))), FRONT=path.join(BASE,'frontend'), TOKEN=process.env.API_TOKEN, VERSION='0.5.1';
 if(!TOKEN) throw Error('API_TOKEN fehlt');
 let busy=false,remoteBusy=false;
 const MAX=16*1024*1024, MAXPROJECT=64*1024*1024;
@@ -108,6 +108,19 @@ function assetReferences(source,content){
  }
  return out;
 }
+
+async function fileReferences051(p,target){
+ target=rel(target);await locate(p,target);const rows=await walk(p),refs=[];let total=0;
+ const inside=x=>x===target||x.startsWith(target+'/');
+ for(const e of rows)if(e.type==='file'&&/\.(typ|md)$/i.test(e.path)&&e.size<=2*1024*1024){
+  const source=await fs.readFile(await locate(p,e.path),'utf8');
+  for(const r of assetReferences(e.path,source))if(inside(r.source)!==inside(r.target)||inside(r.source)&&inside(r.target)){
+   total++;if(refs.length<100)refs.push(r);
+  }
+ }
+ return {references:refs,count:total,truncated:total>refs.length};
+}
+
 async function mediaIndex(p){
  const entries=await walk(p),files=entries.filter(e=>e.type==='file'),hashes=new Map(),refs=new Map();
  for(const e of files){
@@ -1014,9 +1027,10 @@ const server=http.createServer(async(req,res)=>{try{
  if(r==='/api/templates'&&m==='GET')return json(res,200,{templates:(await fs.readdir(path.join(BASE,'templates'))).filter(f=>f.endsWith('.typ'))});
  if(r==='/api/projects'&&m==='GET'){const list=[];for(const e of await fs.readdir(ROOT,{withFileTypes:true}))if(e.isDirectory()&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.name))list.push({id:e.name});return json(res,200,{projects:list.sort((a,b)=>a.id.localeCompare(b.id,'de'))});}
  if(r==='/api/projects'&&m==='POST'){const d=await body(req);return await locked(async()=>{const id=idCheck(d.id),p=path.join(ROOT,id);if((await fs.readdir(ROOT,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.name.startsWith('.')).length>=200)throw fail(409,'Maximal 200 Projekte pro Arbeitsbereich');await access.quota(workspace,4096);await fs.mkdir(p,{mode:0o750});projectHistory041.delete(historyKey041(workspace,id));try{await createProject040(p,workspace,OUT,id,d);await saveMeta(p,{main:await mainFile(p)});await ensureStyles037(p,workspace,OUT,id);await quota(p,0);await access.quota(workspace,0);}catch(e){await fs.rm(p,{recursive:true,force:true});throw e;}return json(res,201,{id});});}
- const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page|design|typography|history))?$/);
+ const match=r.match(/^\/api\/projects\/([a-zA-Z0-9_-]{1,80})(?:\/(tree|file|folder|move|copy|main|compile|pdf|preview|zip|media|styles|style-preview|pdf-info|pdf-page|design|typography|history|references))?$/);
  if(!match)throw fail(404,'Nicht gefunden');const [,id,action]=match,p=await project(ROOT,id);
 
+ if(action==='references'&&m==='GET')return await locked(async()=>json(res,200,await fileReferences051(p,u.searchParams.get('path'))));
  if(action==='history'&&m==='GET')return json(res,200,histSummary041(workspace,id));
  if(action==='history'&&m==='POST'){const d=await body(req);return await locked(async()=>json(res,200,await historyStep041(p,workspace,OUT,id,d.direction)));}
  if(action==='typography'&&m==='PUT'){const d=await body(req);return await locked(async()=>json(res,200,await applyTypography041(p,workspace,OUT,id,d)));}
@@ -1047,8 +1061,8 @@ const server=http.createServer(async(req,res)=>{try{
  if(action==='file'&&(m==='POST'||m==='PUT')){const f=await locate(p,d.path,true),present=await exists(f);if(m==='POST'&&present)throw fail(409,'Datei existiert');if(present&&!(await fs.stat(f)).isFile())throw fail(400,'Keine Datei');const b=typeof d.source==='string'?Buffer.from(d.source):decode(d.base64);if(b.length>MAX||(/\.(typ|txt|md|csv|json|xml|bib|svg|ya?ml|toml)$/i.test(f)&&b.length>2*1024*1024))throw fail(413,'Datei zu groß');const delta=b.length-(present?(await fs.stat(f)).size:0);await quota(p,delta);await access.quota(workspace,delta);await atomic(f,b);await invalidate(OUT,id);}
  else if(action==='folder'&&m==='POST'){await fs.mkdir(await locate(p,d.path,true),{mode:0o750});}
  else if((action==='file'||action==='folder')&&m==='DELETE'){const f=await locate(p,d.path);await fs.rm(f,{recursive:action==='folder'});await invalidate(OUT,id);}
- else if((action==='move'||action==='copy')&&m==='POST'){const a=await locate(p,d.from),b=await locate(p,d.to,true);if(await exists(b))throw fail(409,'Ziel existiert');if(b.startsWith(a+'/'))throw fail(400,'Ziel liegt im Quellordner');const old=await mainFile(p);if((await fs.stat(a)).isDirectory())await safeTree(a);if(action==='move'){await fs.rename(a,b);if(old&&(old===d.from||old.startsWith(d.from+'/')))await saveMeta(p,{main:d.to+old.slice(d.from.length)});}else{const s=await fs.stat(a);const delta=s.isFile()?s.size:(await walk(a)).reduce((n,e)=>n+(e.size||0),0);await quota(p,delta);await access.quota(workspace,delta);await fs.cp(a,b,{recursive:true,errorOnExist:true,force:false});}await invalidate(OUT,id);}
- else if(action==='main'&&m==='PUT'){const f=await locate(p,d.path);if(!f.endsWith('.typ')||!(await fs.stat(f)).isFile())throw fail(400,'Hauptdatei muss eine Typst-Datei sein');await saveMeta(p,{main:d.path});await invalidate(OUT,id);}
+ else if((action==='move'||action==='copy')&&m==='POST'){const a=await locate(p,d.from),b=await locate(p,d.to,true);if(await exists(b))throw fail(409,'Ziel existiert');if(b.startsWith(a+'/'))throw fail(400,'Ziel liegt im Quellordner');const old=await mainFile(p);if((await fs.stat(a)).isDirectory())await safeTree(a);if(action==='move'){const nextMain=old&&(old===d.from||old.startsWith(d.from+'/'))?d.to+old.slice(d.from.length):null;if(nextMain&&(!nextMain.endsWith('.typ')||['layout.typ','variablen.typ','stile.typ'].includes(nextMain)))throw fail(400,'Hauptdatei muss eine Inhalts-Typst-Datei bleiben');await fs.rename(a,b);try{if(nextMain)await saveMeta(p,{main:nextMain});}catch(e){await fs.rename(b,a);throw e;}}else{const s=await fs.stat(a);const delta=s.isFile()?s.size:(await walk(a)).reduce((n,e)=>n+(e.size||0),0);await quota(p,delta);await access.quota(workspace,delta);await fs.cp(a,b,{recursive:true,errorOnExist:true,force:false});}await invalidate(OUT,id);}
+ else if(action==='main'&&m==='PUT'){const f=await locate(p,d.path);if(!f.endsWith('.typ')||['layout.typ','variablen.typ','stile.typ'].includes(d.path)||!(await fs.stat(f)).isFile())throw fail(400,'Hauptdatei muss eine Inhalts-Typst-Datei sein');await saveMeta(p,{main:d.path});await invalidate(OUT,id);}
  else throw fail(404,'Nicht gefunden');return json(res,200,{ok:true});});
  }catch(e){if(res.headersSent)return res.end();let s=e.status||(e.code==='ENOENT'?404:e.code==='EEXIST'?409:500);return json(res,s,{error:s===500?'Interner Fehler':e.message});}});
 server.requestTimeout=70000;server.headersTimeout=10000;

@@ -26,7 +26,7 @@ def start():
  global proc
  proc=subprocess.Popen(['node','--max-old-space-size=128',str(base/'backend/server.mjs')],env=env)
  for _ in range(100):
-  try:assert req('/api/status',admin)['version']=='0.5.0';return
+  try:assert req('/api/status',admin)['version']=='0.5.1';return
   except (OSError,AssertionError):
    if proc.poll() is not None:raise RuntimeError('Testserver stopped')
    time.sleep(.15)

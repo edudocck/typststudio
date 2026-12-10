@@ -1,4 +1,4 @@
-# EduScriptStudio 0.5.0
+# EduScriptStudio 0.5.1
 
 Self-hosted Typst editor and REST API. Native Node.js service, local Typst compiler, Monaco editor. No Docker or database required. The source is intentionally separated from user data.
 
@@ -128,3 +128,12 @@ Maximum 100 files per combined request, 16 MiB decoded request contents, 2 MiB p
 ### Tests
 
 `node tests/agent050.test.cjs` checks request validation, OpenAPI and mode selection. `python3 tests/agent050.integration.py /path/to/isolated/ESS` starts a test-only server with a newly generated admin key and checks actual agent creation, catalogue, private/global templates, direct PDFs, mode isolation, edits, failed compilation, key revocation, rotation and restart persistence. The directory must be a dedicated test installation containing no production data, with real Typst, fontconfig and Poppler. Create a `.ess-test-installation` marker there to opt in. Do not point the test at production. Browser/real Typst/server installation tests must be completed on the host. Normal application update requires no new root helper, dependencies or changes to the deployment allowlist. The optional 0.4.1 compiler updater is unchanged.
+
+
+## 0.5.1 – Design validation and file tree
+
+The backend publishes one numeric schema in GET /api/library (numericSchema.fields, numericSchema.headings). All fractional values accepted by the server are accepted in the design form (step="any"); outlineDepth remains integer-only. In particular, the print preset's 0.65 pt frame is preserved, rather than rounded to fit a browser step grid. Invalid fields open their containing section and are visibly marked. Existing valid saved design values are unchanged. Out-of-range numeric values in saved personal/global library designs are clamped to the supported interval, nonnumeric values use the corresponding default, and integer-only values are rounded; repairs are reported as metadata and only persisted when explicitly saved. Other malformed designs are reported and excluded from selection; their original stored data is retained. Existing project snapshots and their generated layout files are not silently migrated. Save a corrected library design explicitly to persist it.
+
+The file tree supports right-click, Shift+F10 / context-menu key, F2 rename, Delete with confirmation, and a visible Weitere button. Rename takes a basename; move and duplicate take a project-relative path. Existing tabs are saved before operations. Managed root layout/style/variable files are protected against rename, move and delete in the file-tree UI (the existing general file API remains compatible); copying is allowed. The backend preserves MAIN across rename/move, with rollback if metadata update fails. A reference-only audit (GET /api/projects/{id}/references?path=...) reports static incoming and outgoing references, without hashing media. Imports and dynamic references are NOT automatically rewritten. The user receives a warning and can adjust affected files. Logische Stile and Medienbibliothek are now directly below the file tree.
+
+Regression tests: node tests/editor051.test.cjs checks all 28 built-in template/design combinations, frontend/backend numeric constraints, valid fractional values, saved-design repair and file path logic. Real compiler testing: use the isolated test install and run python3 tests/editor051.integration.py /path/to/isolated/ESS (requires .ess-test-installation marker, actual Typst, fontconfig and Poppler). Browser interaction and the real host installation must still be verified. No changes to the deployment helper or dependencies.
